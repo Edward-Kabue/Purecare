@@ -51,12 +51,6 @@
     
   </div>
   
-   <div class="row">
-  {block name='hook_test'}
-            {$HOOK_TEST nofilter}
-          {/block}
-          </div>
-
 
       
     {/block}
