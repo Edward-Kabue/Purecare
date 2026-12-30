@@ -1,27 +1,7 @@
 <?php
 /**
- * Copyright since 2007 PrestaShop SA and Contributors
- * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
- *
- * NOTICE OF LICENSE
- *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.md.
- * It is also available through the world-wide-web at this URL:
- * https://opensource.org/licenses/OSL-3.0
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to https://devdocs.prestashop.com/ for more information.
- *
- * @author    PrestaShop SA and Contributors <contact@prestashop.com>
- * @copyright Since 2007 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/OSL-3.0 Open Software License (OSL 3.0)
+ * For the full copyright and license information, please view the
+ * docs/licenses/LICENSE.txt file that was distributed with this source code.
  */
 
 declare(strict_types=1);
@@ -41,6 +21,7 @@ use PrestaShop\PrestaShop\Core\Domain\Language\Exception\LanguageImageUploadingE
 use PrestaShop\PrestaShop\Core\Domain\Language\Exception\LanguageNotFoundException;
 use PrestaShop\PrestaShop\Core\Domain\Language\ValueObject\IsoCode;
 use PrestaShop\PrestaShop\Core\Domain\Language\ValueObject\LanguageId;
+use PrestaShop\PrestaShop\Core\Image\ImageFormatConfiguration;
 
 /**
  * Encapsulates common legacy behavior for adding/editing language
@@ -60,6 +41,10 @@ abstract class AbstractLanguageHandler extends AbstractObjectModelHandler
         ) {
             return;
         }
+
+        $this->removeNoPictureThumbnails($isoCode, _PS_IMG_DIR_ . 'p/', CopyingNoPictureException::PRODUCT_IMAGE_COPY_ERROR);
+        $this->removeNoPictureThumbnails($isoCode, _PS_IMG_DIR_ . 'c/', CopyingNoPictureException::CATEGORY_IMAGE_COPY_ERROR);
+        $this->removeNoPictureThumbnails($isoCode, _PS_IMG_DIR_ . 'm/', CopyingNoPictureException::BRAND_IMAGE_COPY_ERROR);
 
         if (!ImageManager::resize($temporaryImage, _PS_IMG_DIR_ . 'p/' . $isoCode->getValue() . '.jpg')) {
             throw new CopyingNoPictureException(sprintf('An error occurred while copying "No Picture" image to product directory'), CopyingNoPictureException::PRODUCT_IMAGE_COPY_ERROR);
@@ -95,6 +80,23 @@ abstract class AbstractLanguageHandler extends AbstractObjectModelHandler
 
         unlink($noPictureImagePath);
         unlink($temporaryImage);
+    }
+
+    private function removeNoPictureThumbnails(IsoCode $isoCode, string $directory, int $errorCode): void
+    {
+        // Invalidate disabled formats too, so they cannot become stale when enabled again.
+        foreach (array_diff(ImageFormatConfiguration::SUPPORTED_FORMATS, ['jpg', 'png']) as $format) {
+            $thumbnails = glob($directory . $isoCode->getValue() . '-default-*.' . $format);
+            if (false === $thumbnails) {
+                throw new CopyingNoPictureException(sprintf('Cannot list "No Picture" thumbnails in "%s"', $directory), $errorCode);
+            }
+
+            foreach ($thumbnails as $thumbnail) {
+                if (!@unlink($thumbnail)) {
+                    throw new CopyingNoPictureException(sprintf('Cannot remove "No Picture" thumbnail "%s"', $thumbnail), $errorCode);
+                }
+            }
+        }
     }
 
     /**
@@ -166,7 +168,7 @@ abstract class AbstractLanguageHandler extends AbstractObjectModelHandler
      * @param Language $language
      * @param ToggleLanguageStatusCommandInterface $command
      */
-    protected function assertLanguageIsNotDefault(Language $language, ToggleLanguageStatusCommandInterface $command = null)
+    protected function assertLanguageIsNotDefault(Language $language, ?ToggleLanguageStatusCommandInterface $command = null)
     {
         if ($command != null && true === $command->getStatus()) {
             return;

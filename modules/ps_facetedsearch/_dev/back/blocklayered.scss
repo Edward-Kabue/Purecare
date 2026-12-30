@@ -47,4 +47,18 @@
 	    margin-bottom: 7px;
     }
   }
+
+  .prestashop-switch {
+    span {
+      display: none;
+    }
+  }
+}
+.sortable-ghost {
+	color: orange;
+}
+#content.bootstrap {
+	.form-group-categories .panel {
+		margin-bottom: 0;
+	}
 }

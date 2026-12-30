@@ -1,0 +1,1 @@
+(()=>{"use strict";const o="#tax_rules_group_shop_association",{$:e}=window;e(()=>{new window.prestashop.component.ChoiceTree(o).enableAutoCheckChildren()}),window.tax_rules_group_form={}})();

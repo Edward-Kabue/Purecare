@@ -1,0 +1,1 @@
+(()=>{"use strict";var t={428(t){t.exports=window.jQuery}};const o={};var n=function n(r){const e=o[r];if(void 0!==e)return e.exports;const s=o[r]={exports:{}};return t[r](s,s.exports,n),s.exports}(428);n(()=>{window.prestashop.component.initComponents(["TranslatableInput"])}),window.feature_value_form={}})();

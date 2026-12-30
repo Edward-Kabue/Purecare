@@ -1,26 +1,6 @@
-<!--**
- * Copyright since 2007 PrestaShop SA and Contributors
- * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
- *
- * NOTICE OF LICENSE
- *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.md.
- * It is also available through the world-wide-web at this URL:
- * https://opensource.org/licenses/OSL-3.0
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to https://devdocs.prestashop.com/ for more information.
- *
- * @author    PrestaShop SA and Contributors <contact@prestashop.com>
- * @copyright Since 2007 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/OSL-3.0 Open Software License (OSL 3.0)
+<!--*
+ * For the full copyright and license information, please view the
+ * docs/licenses/LICENSE.txt file that was distributed with this source code.
  *-->
 
 <template>
@@ -30,14 +10,9 @@
         <PSCheckbox
           ref="low-filter"
           id="low-filter"
-          class="mt-1"
           @checked="onCheck"
-        >
-          <span
-            slot="label"
-            class="ml-2"
-          >{{ trans('filter_low_stock') }}</span>
-        </PSCheckbox>
+        />
+        <span class="ml-2">{{ trans('filter_low_stock') }}</span>
       </div>
       <div class="content-topbar-right col mr-3 d-flex align-items-center justify-content-end">
         <a :href="stockExportUrl">
@@ -69,10 +44,12 @@
   </div>
 </template>
 
-<script>
-  import PSCheckbox from '@app/widgets/ps-checkbox';
+<script lang="ts">
+  import PSCheckbox from '@app/widgets/ps-checkbox.vue';
+  import {defineComponent} from 'vue';
+  import translate from '@app/pages/stock/mixins/translate';
 
-  export default {
+  export default defineComponent({
     props: {
       filters: {
         type: Object,
@@ -80,24 +57,26 @@
         default: () => ({}),
       },
     },
+    mixins: [translate],
     computed: {
-      stockImportTitle() {
+      stockImportTitle(): string {
         return this.trans('title_import');
       },
-      stockExportTitle() {
+      stockExportTitle(): string {
         return this.trans('title_export');
       },
-      stockImportUrl() {
+      stockImportUrl(): string {
         return window.data.stockImportUrl;
       },
-      stockExportUrl() {
-        const params = $.param(this.filters);
+      stockExportUrl(): string {
+        const filtersClone = {...this.filters};
+        const params = $.param(filtersClone);
 
         return `${window.data.stockExportUrl}&${params}`;
       },
     },
     methods: {
-      onCheck(checkbox) {
+      onCheck(checkbox: HTMLInputElement): void {
         const isChecked = checkbox.checked ? 1 : 0;
         this.$emit('lowStockChecked', isChecked);
       },
@@ -108,5 +87,5 @@
     components: {
       PSCheckbox,
     },
-  };
+  });
 </script>

@@ -1,1 +1,1 @@
-(()=>{"use strict";document.querySelector(".js-go-back-btn").addEventListener("click",(function(){return window.history.back()})),window.error={}})();
+(()=>{"use strict";(()=>{const e=document.querySelector(".js-go-back-btn");e&&e.addEventListener("click",()=>window.history.back())})(),window.error={}})();

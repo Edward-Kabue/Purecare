@@ -21,6 +21,7 @@
 namespace PrestaShop\Module\FacetedSearch\Filters;
 
 use Combination;
+use Configuration;
 use Db;
 use Shop;
 
@@ -32,12 +33,22 @@ class DataAccessor
     /**
      * @var array
      */
-    private $attributesGroup;
+    private $attributesGroup = [];
 
     /**
      * @var array
      */
-    private $attributes;
+    private $attributes = [];
+
+    /**
+     * @var array
+     */
+    private $features = [];
+
+    /**
+     * @var array
+     */
+    private $featureValues = [];
 
     /**
      * @var Db
@@ -50,9 +61,11 @@ class DataAccessor
     }
 
     /**
+     * Get all attributes for a given language and attribute group.
+     *
      * @param int $idLang
      *
-     * @return array|false|\PDOStatement|resource|null
+     * @return array Attributes
      */
     public function getAttributes($idLang, $idAttributeGroup)
     {
@@ -61,7 +74,8 @@ class DataAccessor
         }
 
         if (!isset($this->attributes[$idLang][$idAttributeGroup])) {
-            $this->attributes[$idLang] = [$idAttributeGroup => []];
+            // Initialize only the requested attribute group without discarding other cached groups for the language.
+            $this->attributes[$idLang][$idAttributeGroup] = [];
             $tempAttributes = $this->database->executeS(
                 'SELECT DISTINCT a.`id_attribute`, ' .
                 'a.`color`, ' .
@@ -84,7 +98,7 @@ class DataAccessor
                 'ORDER BY agl.`name` ASC, a.`position` ASC'
             );
 
-            foreach ($tempAttributes as $key => $attribute) {
+            foreach ($tempAttributes as $attribute) {
                 $this->attributes[$idLang][$idAttributeGroup][$attribute['id_attribute']] = $attribute;
             }
         }
@@ -93,7 +107,7 @@ class DataAccessor
     }
 
     /**
-     * Get all attributes groups for a given language
+     * Get all attributes groups for a given language.
      *
      * @param int $idLang Language id
      *
@@ -121,11 +135,11 @@ class DataAccessor
                 'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_attribute_group` liag ' .
                 'ON (ag.`id_attribute_group` = liag.`id_attribute_group`) ' .
                 'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_attribute_group_lang_value` AS liaglv ' .
-                'ON (ag.`id_attribute_group` = liaglv.`id_attribute_group` AND agl.`id_lang` = ' . (int) $idLang . ') ' .
+                'ON (ag.`id_attribute_group` = liaglv.`id_attribute_group` AND liaglv.`id_lang` = ' . (int) $idLang . ') ' .
                 'GROUP BY ag.id_attribute_group ORDER BY ag.`position` ASC'
             );
 
-            foreach ($tempAttributesGroup as $key => $attributeGroup) {
+            foreach ($tempAttributesGroup as $attributeGroup) {
                 $this->attributesGroup[$idLang][$attributeGroup['id_attribute_group']] = $attributeGroup;
             }
         }
@@ -134,51 +148,94 @@ class DataAccessor
     }
 
     /**
-     * Get features with their associated layered information
+     * Get features with their associated layered information.
      *
      * @param int $idLang
      *
-     * @return array|false|\PDOStatement|resource|null
+     * @return array Features
      */
     public function getFeatures($idLang)
     {
-        return $this->database->executeS(
-            'SELECT DISTINCT f.id_feature, f.*, fl.*, ' .
-            'IF(liflv.`url_name` IS NULL OR liflv.`url_name` = "", NULL, liflv.`url_name`) AS url_name, ' .
-            'IF(liflv.`meta_title` IS NULL OR liflv.`meta_title` = "", NULL, liflv.`meta_title`) AS meta_title, ' .
-            'lif.indexable ' .
-            'FROM `' . _DB_PREFIX_ . 'feature` f ' .
-            '' . Shop::addSqlAssociation('feature', 'f') . ' ' .
-            'LEFT JOIN `' . _DB_PREFIX_ . 'feature_lang` fl ON (f.`id_feature` = fl.`id_feature` AND fl.`id_lang` = ' . (int) $idLang . ') ' .
-            'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_feature` lif ' .
-            'ON (f.`id_feature` = lif.`id_feature`) ' .
-            'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_feature_lang_value` liflv ' .
-            'ON (f.`id_feature` = liflv.`id_feature` AND liflv.`id_lang` = ' . (int) $idLang . ') ' .
-            'ORDER BY f.`position` ASC'
-        );
+        if (!isset($this->features[$idLang])) {
+            $this->features[$idLang] = [];
+            $tempFeatures = $this->database->executeS(
+                'SELECT DISTINCT f.id_feature, f.*, fl.*, ' .
+                'IF(liflv.`url_name` IS NULL OR liflv.`url_name` = "", NULL, liflv.`url_name`) AS url_name, ' .
+                'IF(liflv.`meta_title` IS NULL OR liflv.`meta_title` = "", NULL, liflv.`meta_title`) AS meta_title, ' .
+                'lif.indexable ' .
+                'FROM `' . _DB_PREFIX_ . 'feature` f ' .
+                '' . Shop::addSqlAssociation('feature', 'f') . ' ' .
+                'LEFT JOIN `' . _DB_PREFIX_ . 'feature_lang` fl ON (f.`id_feature` = fl.`id_feature` AND fl.`id_lang` = ' . (int) $idLang . ') ' .
+                'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_feature` lif ' .
+                'ON (f.`id_feature` = lif.`id_feature`) ' .
+                'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_feature_lang_value` liflv ' .
+                'ON (f.`id_feature` = liflv.`id_feature` AND liflv.`id_lang` = ' . (int) $idLang . ') ' .
+                'ORDER BY f.`position` ASC'
+            );
+
+            foreach ($tempFeatures as $feature) {
+                $this->features[$idLang][$feature['id_feature']] = $feature;
+            }
+        }
+
+        return $this->features[$idLang];
     }
 
     /**
-     * Get feature values with their associated layered information
+     * Whether the core exposes a position on feature values.
+     *
+     * Added in PrestaShop 9.0 by PrestaShop/PrestaShop#37042. This module still supports 8.2,
+     * where the column does not exist and ordering by it would fail.
+     *
+     * @return bool
+     */
+    public static function isFeatureValuePositionSupported()
+    {
+        return version_compare(_PS_VERSION_, '9.0.0', '>=');
+    }
+
+    /**
+     * Get feature values for given feature, with their associated layered information.
      *
      * @param int $idFeature
      * @param int $idLang
      *
-     * @return array|false|\PDOStatement|resource|null
+     * @return array Feature values
      */
     public function getFeatureValues($idFeature, $idLang)
     {
-        return $this->database->executeS(
-            'SELECT v.*, vl.*, ' .
-            'IF(lifvlv.`url_name` IS NULL OR lifvlv.`url_name` = "", NULL, lifvlv.`url_name`) AS url_name, ' .
-            'IF(lifvlv.`meta_title` IS NULL OR lifvlv.`meta_title` = "", NULL, lifvlv.`meta_title`) AS meta_title ' .
-            'FROM `' . _DB_PREFIX_ . 'feature_value` v ' .
-            'LEFT JOIN `' . _DB_PREFIX_ . 'feature_value_lang` vl ' .
-            'ON (v.`id_feature_value` = vl.`id_feature_value` AND vl.`id_lang` = ' . (int) $idLang . ') ' .
-            'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_feature_value_lang_value` lifvlv ' .
-            'ON (v.`id_feature_value` = lifvlv.`id_feature_value` AND lifvlv.`id_lang` = ' . (int) $idLang . ') ' .
-            'WHERE v.`id_feature` = ' . (int) $idFeature . ' ' .
-            'ORDER BY vl.`value` ASC'
-        );
+        if (!isset($this->featureValues[$idLang][$idFeature])) {
+            // Initialize only the requested feature without discarding other cached features for the language.
+            $this->featureValues[$idLang][$idFeature] = [];
+
+            // feature_value.position only exists from PrestaShop 9.0 (PrestaShop/PrestaShop#37042),
+            // and this module still supports 8.2, where ordering by it is an unknown column.
+            if (self::isFeatureValuePositionSupported()
+                && (bool) Configuration::get('PS_LAYERED_FILTER_FEATURE_VALUES_USE_POSITION')
+            ) {
+                $order = 'ORDER BY v.`position` ASC';
+            } else {
+                $order = 'ORDER BY vl.`value` ASC';
+            }
+
+            $tempFeatureValues = $this->database->executeS(
+                'SELECT v.*, vl.*, ' .
+                'IF(lifvlv.`url_name` IS NULL OR lifvlv.`url_name` = "", NULL, lifvlv.`url_name`) AS url_name, ' .
+                'IF(lifvlv.`meta_title` IS NULL OR lifvlv.`meta_title` = "", NULL, lifvlv.`meta_title`) AS meta_title ' .
+                'FROM `' . _DB_PREFIX_ . 'feature_value` v ' .
+                'LEFT JOIN `' . _DB_PREFIX_ . 'feature_value_lang` vl ' .
+                'ON (v.`id_feature_value` = vl.`id_feature_value` AND vl.`id_lang` = ' . (int) $idLang . ') ' .
+                'LEFT JOIN `' . _DB_PREFIX_ . 'layered_indexable_feature_value_lang_value` lifvlv ' .
+                'ON (v.`id_feature_value` = lifvlv.`id_feature_value` AND lifvlv.`id_lang` = ' . (int) $idLang . ') ' .
+                'WHERE v.`id_feature` = ' . (int) $idFeature . ' ' .
+                $order
+            );
+
+            foreach ($tempFeatureValues as $feature) {
+                $this->featureValues[$idLang][$idFeature][$feature['id_feature_value']] = $feature;
+            }
+        }
+
+        return $this->featureValues[$idLang][$idFeature];
     }
 }

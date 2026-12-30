@@ -24,6 +24,7 @@ use Configuration;
 use Context;
 use Db;
 use Doctrine\Common\Collections\ArrayCollection;
+use PrestaShop\Module\FacetedSearch\CombinationFeature;
 use Product;
 use StockAvailable;
 
@@ -52,7 +53,6 @@ class MySQL extends AbstractAdapter
         $mysqlAdapter = $this->getFilteredSearchAdapter();
         $mysqlAdapter->copyFilters($this);
         $mysqlAdapter->setSelectFields(['price_min', 'MIN(price_min) as min, MAX(price_max) as max']);
-        $mysqlAdapter->setLimit(null);
         $mysqlAdapter->setOrderField('');
 
         $result = $mysqlAdapter->execute();
@@ -93,48 +93,65 @@ class MySQL extends AbstractAdapter
      */
     public function getQuery()
     {
+        // Prepare mapping for joined tables
         $filterToTableMapping = $this->getFieldMapping();
+
+        // Expose only base product fields required by the outer query from the initial population.
+        $this->addRequiredInitialPopulationFields($filterToTableMapping);
+
+        // Process and generate all fields for the SQL query below
         $orderField = $this->computeOrderByField($filterToTableMapping);
-
-        if ($this->getInitialPopulation() === null) {
-            $referenceTable = _DB_PREFIX_ . 'product';
-        } else {
-            $referenceTable = '(' . $this->getInitialPopulation()->getQuery() . ')';
-        }
-
-        $query = 'SELECT ';
-
         $selectFields = $this->computeSelectFields($filterToTableMapping);
         $whereConditions = $this->computeWhereConditions($filterToTableMapping);
         $joinConditions = $this->computeJoinConditions($filterToTableMapping);
         $groupFields = $this->computeGroupByFields($filterToTableMapping);
 
-        $query .= implode(', ', $selectFields) . ' FROM ' . $referenceTable . ' p';
+        // Now, let's build the query...
+        // If this query IS the initial population (the base table), we are selecting from product table
+        if ($this->getInitialPopulation() === null) {
+            $referenceTable = _DB_PREFIX_ . 'product';
+        // If not, we will call this function again but for the initial population
+        } else {
+            $referenceTable = '(' . $this->getInitialPopulation()->getQuery() . ')';
+        }
 
+        // Construct the base query
+        $query = 'SELECT ' . implode(', ', $selectFields) . ' FROM ' . $referenceTable . ' p';
+
+        // Add join conditions if any
         foreach ($joinConditions as $joinAliasInfos) {
             foreach ($joinAliasInfos as $tableAlias => $joinInfos) {
-                $query .= ' ' . $joinInfos['joinType'] . ' ' . _DB_PREFIX_ . $joinInfos['tableName'] . ' ' .
+                // A "raw" table is already a full table expression (e.g. a derived table) and must not
+                // be prefixed, otherwise it is a regular table name living behind the database prefix.
+                $tableName = !empty($joinInfos['rawTable'])
+                    ? $joinInfos['tableName']
+                    : _DB_PREFIX_ . $joinInfos['tableName'];
+                $query .= ' ' . $joinInfos['joinType'] . ' ' . $tableName . ' ' .
                        $tableAlias . ' ON ' . $joinInfos['joinCondition'];
             }
         }
 
+        // Add where conditions if any
         if (!empty($whereConditions)) {
             $query .= ' WHERE ' . implode(' AND ', $whereConditions);
         }
 
-        if ($groupFields) {
+        // Add groupping
+        if (!empty($groupFields)) {
             $query .= ' GROUP BY ' . implode(', ', $groupFields);
         }
 
-        if ($orderField) {
-            $query .= ' ORDER BY ' . $orderField . ' ' . strtoupper($this->getOrderDirection());
-            if ($orderField !== 'p.id_product') {
+        // Add ordering
+        if (!empty($orderField)) {
+            $query .= ' ORDER BY ' . $orderField;
+
+            /*
+             * If the result is not ordered by id_product, we add it as a fallback order,
+             * to avoid SQL returning it in random order.
+             */
+            if (strpos($orderField, 'p.id_product') === false) {
                 $query .= ', p.id_product DESC';
             }
-        }
-
-        if ($this->limit !== null) {
-            $query .= ' LIMIT ' . $this->offset . ', ' . $this->limit;
         }
 
         return $query;
@@ -152,6 +169,37 @@ class MySQL extends AbstractAdapter
             null,
             'sa'
         );
+
+        // Feature filters are resolved against the feature_product table by default. When combination
+        // feature values are enabled (PrestaShop >= 9.3 + feature flag), we swap that table for a
+        // derived table that also exposes the feature values defined at combination level, so a product
+        // becomes filterable by a feature value carried by any of its combinations.
+        $featureProductTable = 'feature_product';
+        $featureProductRawTable = false;
+        $featureJoinCondition = '(p.id_product = fp.id_product)';
+        $featureJoinExtra = [];
+        if ($this->isCombinationFeatureFilteringEnabled()) {
+            // Derived table (id_product, id_product_attribute, id_feature, id_feature_value) merging
+            // product-level feature values with the ones defined at combination level
+            // (feature_product_attribute, resolved to their product through product_attribute). The
+            // id_product_attribute column is NULL for product-level values, so a feature filter can be
+            // correlated with a specific combination. The UNION removes duplicates so a value defined
+            // at both levels is not counted twice.
+            $featureProductTable = '(SELECT id_product, NULL AS id_product_attribute, id_feature, id_feature_value'
+                . ' FROM ' . _DB_PREFIX_ . 'feature_product'
+                . ' UNION'
+                . ' SELECT pa.id_product, pa.id_product_attribute, fpa.id_feature, fpa.id_feature_value'
+                . ' FROM ' . _DB_PREFIX_ . 'feature_product_attribute fpa'
+                . ' INNER JOIN ' . _DB_PREFIX_ . 'product_attribute pa ON pa.id_product_attribute = fpa.id_product_attribute)';
+            $featureProductRawTable = true;
+            // Correlate the feature row with the combination currently joined (pa) so that a feature
+            // filter and an attribute filter must be satisfied by the same combination, not by two
+            // different ones. Product-level feature values (id_product_attribute IS NULL) keep
+            // applying to every combination.
+            $featureJoinCondition = '(p.id_product = fp.id_product'
+                . ' AND (fp.id_product_attribute IS NULL OR fp.id_product_attribute = pa.id_product_attribute))';
+            $featureJoinExtra = ['dependencyField' => 'id_product_attribute'];
+        }
 
         $filterToTableMapping = [
             'id_product_attribute' => [
@@ -174,12 +222,13 @@ class MySQL extends AbstractAdapter
                 'joinType' => self::INNER_JOIN,
                 'dependencyField' => 'id_attribute',
             ],
-            'id_feature' => [
-                'tableName' => 'feature_product',
+            'id_feature' => array_merge([
+                'tableName' => $featureProductTable,
                 'tableAlias' => 'fp',
-                'joinCondition' => '(p.id_product = fp.id_product)',
+                'joinCondition' => $featureJoinCondition,
                 'joinType' => self::INNER_JOIN,
-            ],
+                'rawTable' => $featureProductRawTable,
+            ], $featureJoinExtra),
             'id_shop' => [
                 'tableName' => 'product_shop',
                 'tableAlias' => 'ps',
@@ -187,12 +236,20 @@ class MySQL extends AbstractAdapter
                 $this->getContext()->shop->id . ' AND ps.active = TRUE)',
                 'joinType' => self::INNER_JOIN,
             ],
-            'id_feature_value' => [
-                'tableName' => 'feature_product',
-                'tableAlias' => 'fp',
-                'joinCondition' => '(p.id_product = fp.id_product)',
-                'joinType' => self::LEFT_JOIN,
+            'visibility' => [
+                'tableName' => 'product_shop',
+                'tableAlias' => 'ps',
+                'joinCondition' => '(p.id_product = ps.id_product AND ps.id_shop = ' .
+                    $this->getContext()->shop->id . ' AND ps.active = TRUE)',
+                'joinType' => self::INNER_JOIN,
             ],
+            'id_feature_value' => array_merge([
+                'tableName' => $featureProductTable,
+                'tableAlias' => 'fp',
+                'joinCondition' => $featureJoinCondition,
+                'joinType' => self::LEFT_JOIN,
+                'rawTable' => $featureProductRawTable,
+            ], $featureJoinExtra),
             'id_category' => [
                 'tableName' => 'category_product',
                 'tableAlias' => 'cp',
@@ -205,12 +262,22 @@ class MySQL extends AbstractAdapter
                 'joinCondition' => '(p.id_product = cp.id_product)',
                 'joinType' => self::INNER_JOIN,
             ],
+            // The supplier page lists every product associated with the supplier, and that
+            // association lives in product_supplier. Without this mapping the filter falls back to
+            // p.id_supplier, which only holds the default supplier of the product.
+            'id_supplier' => [
+                'tableName' => 'product_supplier',
+                'tableAlias' => 'psup',
+                'joinCondition' => '(p.id_product = psup.id_product)',
+                'joinType' => self::INNER_JOIN,
+            ],
             'manufacturer_name' => [
                 'tableName' => 'manufacturer',
                 'tableAlias' => 'm',
                 'fieldName' => 'name',
                 'joinCondition' => '(p.id_manufacturer = m.id_manufacturer)',
-                'joinType' => self::INNER_JOIN,
+                'joinType' => self::LEFT_JOIN,
+                'requiredProductFields' => ['id_manufacturer'],
             ],
             'name' => [
                 'tableName' => 'product_lang',
@@ -301,9 +368,61 @@ class MySQL extends AbstractAdapter
                 'joinCondition' => '(psales.id_product = p.id_product)',
                 'joinType' => self::LEFT_JOIN,
             ],
+            'reduction' => [
+                'tableName' => 'specific_price',
+                'tableAlias' => 'sp',
+                'joinCondition' => '(
+                    sp.id_product = p.id_product AND 
+                    sp.id_shop IN (0, ' . $this->getContext()->shop->id . ') AND 
+                    sp.id_currency IN (0, ' . $this->getContext()->currency->id . ') AND 
+                    sp.id_country IN (0, ' . $this->getContext()->country->id . ') AND 
+                    sp.id_group IN (0, ' . $this->getContext()->customer->id_default_group . ') AND 
+                    sp.from_quantity = 1 AND
+                    sp.reduction > 0 AND
+                    sp.id_customer = 0 AND
+                    sp.id_cart = 0 AND 
+                    (sp.from = \'0000-00-00 00:00:00\' OR \'' . date('Y-m-d H:i:s') . '\' >= sp.from) AND 
+                    (sp.to = \'0000-00-00 00:00:00\' OR \'' . date('Y-m-d H:i:s') . '\' <= sp.to) 
+                )',
+                'joinType' => self::LEFT_JOIN,
+            ],
         ];
 
         return $filterToTableMapping;
+    }
+
+    /**
+     * Whether feature filters must also take combination feature values into account.
+     * Extracted so it can be overridden in tests.
+     *
+     * @return bool
+     */
+    protected function isCombinationFeatureFilteringEnabled()
+    {
+        return CombinationFeature::isFilteringEnabled();
+    }
+
+    /**
+     * Get the joined and escaped value from an multi-dimensional array
+     *
+     * @param string $separator
+     * @param array $values
+     *
+     * @return string Escaped string value
+     */
+    protected function getJoinedEscapedValue($separator, array $values)
+    {
+        foreach ($values as $key => $value) {
+            if (is_array($value)) {
+                $values[$key] = $this->getJoinedEscapedValue($separator, $value);
+            } elseif (is_numeric($value)) {
+                $values[$key] = pSQL($value);
+            } else {
+                $values[$key] = "'" . pSQL($value) . "'";
+            }
+        }
+
+        return implode($separator, $values);
     }
 
     /**
@@ -315,27 +434,59 @@ class MySQL extends AbstractAdapter
      */
     protected function computeOrderByField(array $filterToTableMapping)
     {
+        // First, we get the order field from the current instance. That can be strings like 'price', 'name', 'position', etc.
         $orderField = $this->getOrderField();
 
-        if ($this->getInitialPopulation() !== null && !empty($orderField)) {
-            $this->getInitialPopulation()->addSelectField($orderField);
-        }
-
-        // do not try to process the orderField if it already has an alias, or if it's a group function
-        if (empty($orderField) || strpos($orderField, '.') !== false
-            || strpos($orderField, '(') !== false) {
+        // If it's empty, we just return it as is, nothing to do. This is usually a case when getting products
+        // for available filters, they reset the order field so we save performance
+        if (empty($orderField)) {
             return $orderField;
         }
 
+        // Expose sortable fields from the initial population when their mapped value has a stable output name.
+        // An expression is skipped: it is evaluated against the outer query's joins, which the initial population
+        // does not have, so selecting it there refers to tables that are not joined at that level.
+        if ($this->getInitialPopulation() !== null
+            && $orderField !== 'price'
+            && strpos($orderField, '(') === false
+            && (
+                !isset($filterToTableMapping[$orderField]['fieldName'])
+                || isset($filterToTableMapping[$orderField]['fieldAlias'])
+            )
+        ) {
+            $this->getInitialPopulation()->addSelectField($orderField);
+        }
+
+        // Alter order by field if it's a price column
         if ($orderField === 'price') {
             $orderField = $this->getOrderDirection() === 'asc' ? 'price_min' : 'price_max';
         }
 
+        // Do not try to process the orderField if it already has an alias, or if it's a group function
+        // We just append the order direction and return it
+        if (strpos($orderField, '.') !== false || strpos($orderField, '(') !== false) {
+            return $orderField . ' ' . strtoupper($this->getOrderDirection());
+        }
+
+        // In all other cases, add table mapping or p. prefix depending on field type
         $orderField = $this->computeFieldName($orderField, $filterToTableMapping, true);
 
-        // put some products at the end of the list
+        /*
+         * Do not try to process the orderField if it's a search page. We will use manually constructed list
+         * to order products by their position in the search results we got from the core, with inverted order
+         */
+        if ($orderField == 'p.position' && !empty($this->getInitialPopulation()->getFilters()['id_product']['='][0])) {
+            return 'FIELD(p.id_product,' . implode(',', $this->getInitialPopulation()->getFilters()['id_product']['='][0]) . ') ' .
+            ($this->getOrderDirection() === 'asc' ? 'DESC' : 'ASC');
+        }
+
+        // Alter order by field and add some products to the end of the list, if required
         $orderField = $this->computeShowLast($orderField, $filterToTableMapping);
 
+        // Add sort order
+        $orderField .= ' ' . strtoupper($this->getOrderDirection());
+
+        // And return it
         return $orderField;
     }
 
@@ -349,13 +500,15 @@ class MySQL extends AbstractAdapter
      */
     protected function computeShowLast($orderField, $filterToTableMapping)
     {
-        // allow only if feature is enabled & it is main product list query
+        // allow only if feature is enabled & it is main product list query (caller ensures $orderField is non-empty)
         if ($this->getInitialPopulation() === null
-            || empty($orderField)
             || !Configuration::get('PS_LAYERED_FILTER_SHOW_OUT_OF_STOCK_LAST')
         ) {
             return $orderField;
         }
+
+        // Aggregate stock quantity only when stock-aware ordering is requested.
+        $this->getInitialPopulation()->addSelectField('quantity');
 
         $this->addSelectField('out_of_stock');
 
@@ -380,7 +533,7 @@ class MySQL extends AbstractAdapter
         // query: products with zero or less quantity and not available to order go to the end
         $byOOPS = str_replace(
             [':byOutOfStockLast', ':field', ':value', ':direction'],
-            [$byOutOfStockLast, $computedField, $computedValue, $computedDirection],
+            [$byOutOfStockLast, $computedField, (string) $computedValue, $computedDirection],
             ':byOutOfStockLast AND FIELD(:field, :value) :direction'
         );
 
@@ -389,6 +542,101 @@ class MySQL extends AbstractAdapter
             . $orderField;
 
         return $orderField;
+    }
+
+    /**
+     * Add base product fields referenced by the outer query to its derived product table.
+     *
+     * Fields backed by mapped tables remain in the outer query so their joins are only added
+     * to the facet or result query that actually needs them.
+     *
+     * @param array $filterToTableMapping
+     */
+    private function addRequiredInitialPopulationFields(array $filterToTableMapping)
+    {
+        if ($this->getInitialPopulation() === null) {
+            return;
+        }
+
+        // Collect fields used by SELECT, GROUP BY and regular filters in the outer query.
+        $requiredFields = array_merge(
+            $this->getSelectFields()->toArray(),
+            $this->getGroupFields()->toArray(),
+            $this->getFilters()->getKeys()
+        );
+        if ($this->getOrderField() !== '' && $this->getOrderField() !== 'price') {
+            $requiredFields[] = $this->getOrderField();
+        }
+
+        // Include fields referenced by compound operation filters.
+        foreach ($this->getOperationsFilters() as $filterOperations) {
+            foreach ($filterOperations as $operations) {
+                foreach ($operations as $operation) {
+                    $requiredFields[] = $operation[0];
+                }
+            }
+        }
+
+        foreach (array_unique($requiredFields) as $fieldName) {
+            // Add plain product fields directly to the derived product table.
+            if (!ctype_alnum(str_replace('_', '', $fieldName))) {
+                continue;
+            }
+
+            if (!array_key_exists($fieldName, $filterToTableMapping)) {
+                $this->getInitialPopulation()->addSelectField($fieldName);
+                continue;
+            }
+
+            // Expose explicitly declared product fields required by an outer mapped join.
+            if (isset($filterToTableMapping[$fieldName]['requiredProductFields'])) {
+                foreach ($filterToTableMapping[$fieldName]['requiredProductFields'] as $requiredProductField) {
+                    $this->getInitialPopulation()->addSelectField($requiredProductField);
+                }
+            }
+        }
+    }
+
+    /**
+     * Check whether a field must be read from its mapped table instead of the initial population.
+     *
+     * @param string $fieldName
+     * @param array $filterToTableMapping
+     *
+     * @return bool
+     */
+    private function requiresMappedTable($fieldName, array $filterToTableMapping)
+    {
+        if (!array_key_exists($fieldName, $filterToTableMapping)) {
+            return false;
+        }
+
+        // Reuse a stable field alias already exposed by the derived product table.
+        return $this->getInitialPopulation() === null
+            || !$this->getInitialPopulation()->getSelectFields()->contains($fieldName)
+            || (isset($filterToTableMapping[$fieldName]['fieldName']) && !isset($filterToTableMapping[$fieldName]['fieldAlias']));
+    }
+
+    /**
+     * Check whether a field must be read from its mapped table when used in a filter condition.
+     *
+     * Aggregated fields are exposed by the derived product table as an aggregate
+     * (SUM(sa.quantity) as quantity), which is not interchangeable with the row level value a
+     * WHERE condition compares against. They always have to be read from their mapped table,
+     * otherwise the filter silently changes meaning.
+     *
+     * @param string $fieldName
+     * @param array $filterToTableMapping
+     *
+     * @return bool
+     */
+    private function requiresMappedTableForFilter($fieldName, array $filterToTableMapping)
+    {
+        if (isset($filterToTableMapping[$fieldName]['aggregateFunction'])) {
+            return true;
+        }
+
+        return $this->requiresMappedTable($fieldName, $filterToTableMapping);
     }
 
     /**
@@ -401,15 +649,7 @@ class MySQL extends AbstractAdapter
      */
     protected function computeFieldName($fieldName, $filterToTableMapping, $sortByField = false)
     {
-        if (array_key_exists($fieldName, $filterToTableMapping)
-            && (
-                // If the requested order field is in the result, no need to change tableAlias
-                // unless a fieldName key exists
-                isset($filterToTableMapping[$fieldName]['fieldName'])
-                || $this->getInitialPopulation() === null
-                || !$this->getInitialPopulation()->getSelectFields()->contains($fieldName)
-            )
-        ) {
+        if ($this->requiresMappedTable($fieldName, $filterToTableMapping)) {
             $joinMapping = $filterToTableMapping[$fieldName];
             $fieldName = $joinMapping['tableAlias'] . '.' . (isset($joinMapping['fieldName']) ? $joinMapping['fieldName'] : $fieldName);
             if ($sortByField === false) {
@@ -437,6 +677,7 @@ class MySQL extends AbstractAdapter
      */
     protected function computeSelectFields(array $filterToTableMapping)
     {
+        // Add already added select fields to current query
         $selectFields = [];
         foreach ($this->getSelectFields() as $key => $selectField) {
             $selectFields[] = $this->computeFieldName($selectField, $filterToTableMapping);
@@ -463,7 +704,7 @@ class MySQL extends AbstractAdapter
                 foreach ($operations as $idx => $operation) {
                     $selectAlias = 'p';
                     $values = $operation[1];
-                    if (array_key_exists($operation[0], $filterToTableMapping)) {
+                    if ($this->requiresMappedTableForFilter($operation[0], $filterToTableMapping)) {
                         $joinMapping = $filterToTableMapping[$operation[0]];
                         // If index is not the first, append to the table alias for
                         // multi join
@@ -477,9 +718,7 @@ class MySQL extends AbstractAdapter
                         $operator = !empty($operation[2]) ? $operation[2] : '=';
                         $conditions[] = $selectAlias . '.' . $operation[0] . $operator . current($values);
                     } else {
-                        $conditions[] = $selectAlias . '.' . $operation[0] . ' IN (' . implode(', ', array_map(function ($value) {
-                            return is_numeric($value) ? pSQL($value) : "'" . pSQL($value) . "'";
-                        }, $values)) . ')';
+                        $conditions[] = $selectAlias . '.' . $operation[0] . ' IN (' . $this->getJoinedEscapedValue(', ', $values) . ')';
                     }
                 }
 
@@ -494,7 +733,7 @@ class MySQL extends AbstractAdapter
 
         foreach ($this->getFilters() as $filterName => $filterContent) {
             $selectAlias = 'p';
-            if (array_key_exists($filterName, $filterToTableMapping)) {
+            if ($this->requiresMappedTableForFilter($filterName, $filterToTableMapping)) {
                 $joinMapping = $filterToTableMapping[$filterName];
                 $selectAlias = $joinMapping['tableAlias'];
                 $filterName = isset($joinMapping['fieldName']) ? $joinMapping['fieldName'] : $filterName;
@@ -510,9 +749,7 @@ class MySQL extends AbstractAdapter
                                 $selectAlias . '.' . $filterName . $operator . "'" . current($values) . "'";
                         } else {
                             $whereConditions[] =
-                                $selectAlias . '.' . $filterName . ' IN (' . implode(', ', array_map(function ($value) {
-                                    return is_numeric($value) ? pSQL($value) : "'" . pSQL($value) . "'";
-                                }, $values)) . ')';
+                                $selectAlias . '.' . $filterName . ' IN (' . $this->getJoinedEscapedValue(', ', $values) . ')';
                         }
                     } else {
                         $orConditions = [];
@@ -537,7 +774,6 @@ class MySQL extends AbstractAdapter
                 $idTmpFilteredProducts = [];
                 $mysqlAdapter = $this->getFilteredSearchAdapter();
                 $mysqlAdapter->addSelectField('id_product');
-                $mysqlAdapter->setLimit(null);
                 $mysqlAdapter->setOrderField('');
                 $mysqlAdapter->addFilter($filterName, $filterValues, $operator);
                 $idProducts = $mysqlAdapter->execute();
@@ -576,13 +812,13 @@ class MySQL extends AbstractAdapter
         $joinList = new ArrayCollection();
 
         $this->addJoinList($joinList, $this->getSelectFields(), $filterToTableMapping);
-        $this->addJoinList($joinList, $this->getFilters()->getKeys(), $filterToTableMapping);
+        $this->addJoinList($joinList, $this->getFilters()->getKeys(), $filterToTableMapping, true);
 
         $operationIdx = 0;
         foreach ($this->getOperationsFilters() as $filterOperations) {
             foreach ($filterOperations as $operations) {
                 foreach ($operations as $idx => $operation) {
-                    if (array_key_exists($operation[0], $filterToTableMapping)) {
+                    if ($this->requiresMappedTableForFilter($operation[0], $filterToTableMapping)) {
                         $joinMapping = $filterToTableMapping[$operation[0]];
                         if ($idx !== 0 || $operationIdx !== 0) {
                             // Index is not the first, append index to tableAlias on joinCondition
@@ -607,7 +843,7 @@ class MySQL extends AbstractAdapter
 
         $this->addJoinList($joinList, $this->getGroupFields()->getKeys(), $filterToTableMapping);
 
-        if (array_key_exists($this->getOrderField(), $filterToTableMapping)) {
+        if ($this->requiresMappedTable($this->getOrderField(), $filterToTableMapping)) {
             $joinMapping = $filterToTableMapping[$this->getOrderField()];
             $this->addJoinConditions($joinList, $joinMapping, $filterToTableMapping);
         }
@@ -622,10 +858,12 @@ class MySQL extends AbstractAdapter
      * @param array|ArrayCollection $list
      * @param array $filterToTableMapping
      */
-    private function addJoinList(ArrayCollection $joinList, $list, array $filterToTableMapping)
+    private function addJoinList(ArrayCollection $joinList, $list, array $filterToTableMapping, $forFilter = false)
     {
         foreach ($list as $field) {
-            if (array_key_exists($field, $filterToTableMapping)) {
+            if ($forFilter
+                ? $this->requiresMappedTableForFilter($field, $filterToTableMapping)
+                : $this->requiresMappedTable($field, $filterToTableMapping)) {
                 $joinMapping = $filterToTableMapping[$field];
                 $this->addJoinConditions($joinList, $joinMapping, $filterToTableMapping);
             }
@@ -649,6 +887,7 @@ class MySQL extends AbstractAdapter
             'tableName' => $joinMapping['tableName'],
             'joinCondition' => $joinMapping['joinCondition'],
             'joinType' => $joinMapping['joinType'],
+            'rawTable' => !empty($joinMapping['rawTable']),
         ];
 
         $joinList->set($joinMapping['tableAlias'] . '_' . $joinMapping['tableName'], $joinInfos);
@@ -675,7 +914,7 @@ class MySQL extends AbstractAdapter
                 continue;
             }
 
-            if (array_key_exists($values, $filterToTableMapping)) {
+            if ($this->requiresMappedTable($values, $filterToTableMapping)) {
                 $joinMapping = $filterToTableMapping[$values];
                 $groupFields[$key] = $joinMapping['tableAlias'] . '.' . $values;
             } else {
@@ -694,7 +933,6 @@ class MySQL extends AbstractAdapter
         $mysqlAdapter = $this->getFilteredSearchAdapter();
         $mysqlAdapter->copyFilters($this);
         $mysqlAdapter->setSelectFields(['MIN(' . $fieldName . ') as min, MAX(' . $fieldName . ') as max']);
-        $mysqlAdapter->setLimit(null);
         $mysqlAdapter->setOrderField('');
 
         $result = $mysqlAdapter->execute();
@@ -727,7 +965,6 @@ class MySQL extends AbstractAdapter
         }
 
         $this->addSelectField('COUNT(DISTINCT p.id_product) c');
-        $this->setLimit(null);
         $this->setOrderField('');
 
         $this->copyOperationsFilters();
@@ -740,20 +977,16 @@ class MySQL extends AbstractAdapter
      */
     public function useFiltersAsInitialPopulation()
     {
-        $this->setLimit(null);
+        // Initial population has no ORDER BY
         $this->setOrderField('');
-        $this->setSelectFields(
-            [
-                'id_product',
-                'id_manufacturer',
-                'quantity',
-                'condition',
-                'weight',
-                'price',
-                'sales',
-            ]
-        );
+
+        // Keep the base product population narrow until an outer query requests more fields.
+        $this->setSelectFields(['id_product']);
+
+        // Clone it, add it to initial population
         $this->initialPopulation = clone $this;
+
+        // Reset all filters so we start clean and add only the base select, we don't need anything else
         $this->resetAll();
         $this->addSelectField('id_product');
     }

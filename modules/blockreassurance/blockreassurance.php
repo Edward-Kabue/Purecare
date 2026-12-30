@@ -1,27 +1,21 @@
 <?php
 /**
- * 2007-2019 PrestaShop
+ * Copyright since 2007 PrestaShop SA and Contributors
+ * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
  *
  * NOTICE OF LICENSE
  *
- * This source file is subject to the Academic Free License (AFL 3.0)
- * that is bundled with this package in the file LICENSE.txt.
+ * This source file is subject to the Academic Free License version 3.0
+ * that is bundled with this package in the file LICENSE.md.
  * It is also available through the world-wide-web at this URL:
- * http://opensource.org/licenses/afl-3.0.php
+ * https://opensource.org/licenses/AFL-3.0
  * If you did not receive a copy of the license and are unable to
  * obtain it through the world-wide-web, please send an email
  * to license@prestashop.com so we can send you a copy immediately.
  *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to http://www.prestashop.com for more information.
- *
- * @author PrestaShop SA <contact@prestashop.com>
- * @copyright  2007-2019 PrestaShop SA
- * @license    http://opensource.org/licenses/afl-3.0.php  Academic Free License (AFL 3.0)
- *  International Registered Trademark & Property of PrestaShop SA
+ * @author    PrestaShop SA and Contributors <contact@prestashop.com>
+ * @copyright Since 2007 PrestaShop SA and Contributors
+ * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License version 3.0
  */
 if (!defined('_PS_VERSION_')) {
     exit;
@@ -32,6 +26,8 @@ if (file_exists($autoloadPath)) {
     require_once $autoloadPath;
 }
 
+use PrestaShop\Module\BlockReassurance\Entity\Psreassurance;
+use PrestaShop\Module\BlockReassurance\Repository\PsreassuranceRepository;
 use PrestaShop\PrestaShop\Core\Module\WidgetInterface;
 
 class blockreassurance extends Module implements WidgetInterface
@@ -47,14 +43,17 @@ class blockreassurance extends Module implements WidgetInterface
     const POSITION_BELOW_HEADER = 1;
     const POSITION_ABOVE_HEADER = 2;
 
+    const PSR_HOOK_HEADER = 'PSR_HOOK_HEADER';
+    const PSR_HOOK_FOOTER = 'PSR_HOOK_FOOTER';
+    const PSR_HOOK_PRODUCT = 'PSR_HOOK_PRODUCT';
+    const PSR_HOOK_CHECKOUT = 'PSR_HOOK_CHECKOUT';
+
     /** @var string */
     public $name;
     /** @var string */
     public $version;
     /** @var string */
     public $author;
-    /** @var bool */
-    public $need_instance;
     /** @var string */
     public $controller_name;
     /** @var bool */
@@ -89,15 +88,18 @@ class blockreassurance extends Module implements WidgetInterface
     public $folder_file_upload;
     /** @var string */
     private $templateFile;
+    public static $static_img_path;
+    public static $static_img_path_perso;
+    public static $static_folder_file_upload;
 
     public function __construct()
     {
         // Settings
         $this->name = 'blockreassurance';
-        $this->tab = 'seo';
-        $this->version = '5.1.0';
+        $this->tab = 'front_office_features';
+        $this->version = '6.0.0';
         $this->author = 'PrestaShop';
-        $this->need_instance = false;
+        $this->need_instance = 0;
 
         $this->bootstrap = true;
         parent::__construct();
@@ -123,11 +125,14 @@ class blockreassurance extends Module implements WidgetInterface
         $this->logo_path = $this->_path . 'logo.png';
         $this->module_path = $this->_path;
         $this->folder_file_upload = _PS_MODULE_DIR_ . $this->name . '/views/img/img_perso/';
+        self::$static_img_path = $this->img_path;
+        self::$static_img_path_perso = $this->img_path_perso;
+        self::$static_folder_file_upload = $this->folder_file_upload;
 
         // Confirm uninstall
         $this->confirmUninstall = $this->trans('Are you sure you want to uninstall this module?', [], 'Modules.Blockreassurance.Admin');
         $this->ps_url = $this->context->link->getBaseLink();
-        $this->ps_versions_compliancy = ['min' => '1.7', 'max' => _PS_VERSION_];
+        $this->ps_versions_compliancy = ['min' => '8.2.0', 'max' => _PS_VERSION_];
         $this->templateFile = 'module:blockreassurance/views/templates/hook/blockreassurance.tpl';
     }
 
@@ -146,7 +151,6 @@ class blockreassurance extends Module implements WidgetInterface
             `custom_icon` varchar(255) NULL,
             `status` int(10) unsigned NOT NULL,
             `position` int(10) unsigned NOT NULL,
-            `id_shop` int(10) unsigned NOT NULL,
             `type_link` int(10) unsigned NULL,
             `id_cms` int(10) unsigned NULL,
             `date_add` datetime NOT NULL,
@@ -156,22 +160,21 @@ class blockreassurance extends Module implements WidgetInterface
         $sqlQueries[] = 'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'psreassurance_lang` (
             `id_psreassurance` int(10) unsigned NOT NULL,
             `id_lang` int(10) unsigned NOT NULL,
-            `id_shop` int(10) unsigned NOT NULL,
             `title` varchar(255) NOT NULL,
             `description` varchar(255) NOT NULL,
             `link` varchar(255) NOT NULL,
-            PRIMARY KEY (`id_psreassurance`,`id_shop`,`id_lang`)
+            PRIMARY KEY (`id_psreassurance`,`id_lang`)
         ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=UTF8;';
 
-        $sqlQueries[] = 'INSERT INTO ' . _DB_PREFIX_ . 'psreassurance (icon, custom_icon, status, position, id_shop, type_link, id_cms, date_add) VALUES '
-            . "('" . $this->img_path . "reassurance/pack2/security.svg', null, 1, 1, 1, null, null, now()),"
-            . "('" . $this->img_path . "reassurance/pack2/carrier.svg', null, 1, 2, 1, null, null, now()),"
-            . "('" . $this->img_path . "reassurance/pack2/parcel.svg', null, 1, 3, 1, null, null, now())";
+        $sqlQueries[] = 'INSERT INTO ' . _DB_PREFIX_ . 'psreassurance (icon, custom_icon, status, position, type_link, id_cms, date_add) VALUES '
+            . "('reassurance/pack2/security.svg', null, 1, 1, null, null, now()),"
+            . "('reassurance/pack2/carrier.svg', null, 1, 2, null, null, now()),"
+            . "('reassurance/pack2/parcel.svg', null, 1, 3, null, null, now())";
         foreach (Language::getLanguages(false) as $lang) {
-            $sqlQueries[] = 'INSERT INTO ' . _DB_PREFIX_ . 'psreassurance_lang (id_psreassurance, id_lang, id_shop, title, description, link) VALUES '
-                . '(1, ' . $lang['id_lang'] . ", 1, '" . $this->trans('Security policy', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '" . $this->trans('(edit with the Customer Reassurance module)', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', ''),"
-                . '(2, ' . $lang['id_lang'] . ", 1, '" . $this->trans('Delivery policy', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '" . $this->trans('(edit with the Customer Reassurance module)', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', ''),"
-                . '(3, ' . $lang['id_lang'] . ", 1, '" . $this->trans('Return policy', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '" . $this->trans('(edit with the Customer Reassurance module)', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '')";
+            $sqlQueries[] = 'INSERT INTO ' . _DB_PREFIX_ . 'psreassurance_lang (id_psreassurance, id_lang, title, description, link) VALUES '
+                . '(1, ' . $lang['id_lang'] . ", '" . $this->trans('Security policy', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '" . $this->trans('(edit with the Customer Reassurance module)', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', ''),"
+                . '(2, ' . $lang['id_lang'] . ", '" . $this->trans('Delivery policy', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '" . $this->trans('(edit with the Customer Reassurance module)', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', ''),"
+                . '(3, ' . $lang['id_lang'] . ", '" . $this->trans('Return policy', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '" . $this->trans('(edit with the Customer Reassurance module)', [], 'Modules.Blockreassurance.Shop', $lang['locale']) . "', '')";
         }
 
         foreach ($sqlQueries as $query) {
@@ -189,13 +192,13 @@ class blockreassurance extends Module implements WidgetInterface
         Configuration::updateValue('PSR_TEXT_COLOR', '#000000');
 
         // Hooks
-        if (parent::install() &&
-            $this->registerHook('displayAfterBodyOpeningTag') &&
-            $this->registerHook('displayNavFullWidth') &&
-            $this->registerHook('displayFooterAfter') &&
-            $this->registerHook('displayFooterBefore') &&
-            $this->registerHook('displayReassurance') &&
-            $this->registerHook('actionFrontControllerSetMedia')
+        if (parent::install()
+            && $this->registerHook('displayAfterBodyOpeningTag')
+            && $this->registerHook('displayNavFullWidth')
+            && $this->registerHook('displayFooterAfter')
+            && $this->registerHook('displayFooterBefore')
+            && $this->registerHook('displayReassurance')
+            && $this->registerHook('actionFrontControllerSetMedia')
         ) {
             return true;
         }
@@ -244,8 +247,6 @@ class blockreassurance extends Module implements WidgetInterface
 
         $this->context->controller->addCSS($this->_path . 'views/dist/back.css', 'all');
         $this->context->controller->addJS($this->_path . 'views/dist/back.js');
-        $this->context->controller->addJqueryPlugin('colorpicker');
-        $this->context->controller->addJqueryUI('ui.sortable');
     }
 
     /**
@@ -255,8 +256,8 @@ class blockreassurance extends Module implements WidgetInterface
      */
     private function folderUploadFilesHasGoodRights()
     {
-        return is_writable($this->folder_file_upload)
-            && is_executable($this->folder_file_upload);
+        // do not check is_executable on windows platform (https://www.php.net/manual/en/function.is-executable.php#refsect1-function.is-executable-notes)
+        return is_writable($this->folder_file_upload) && !(preg_match('/^[a-zA-Z]{1}\:{1}\\\\{1}/', $this->folder_file_upload) !== 1) || is_executable($this->folder_file_upload);
     }
 
     /**
@@ -278,7 +279,27 @@ class blockreassurance extends Module implements WidgetInterface
 
         $moduleAdminLink = Context::getContext()->link->getAdminLink('AdminModules', true) . '&configure=' . $this->name . '&module_name=' . $this->name;
 
+        /** @var PsreassuranceRepository $reassuranceRepository */
+        $reassuranceRepository = $this->get('block_reassurance_repository');
+
         $allCms = CMS::listCms($id_lang);
+        $fields_captions = [
+            'position' => $this->trans('Position', [], 'Modules.Blockreassurance.Admin'),
+            'image' => $this->trans('Image', [], 'Modules.Blockreassurance.Admin'),
+            'title' => $this->trans('Title', [], 'Modules.Blockreassurance.Admin'),
+            'description' => $this->trans('Description', [], 'Modules.Blockreassurance.Admin'),
+            'redirection' => $this->trans('Redirection', [], 'Modules.Blockreassurance.Admin'),
+            'actions' => $this->trans('Actions', [], 'Modules.Blockreassurance.Admin'),
+        ];
+
+        $allblock = $reassuranceRepository->getAllBlock();
+        foreach ($allblock as &$block) {
+            if ($block['icon']) {
+                $block['icon'] = $this->img_path . $block['icon'];
+            } elseif ($block['custom_icon']) {
+                $block['custom_icon'] = $this->img_path_perso . '/' . $block['custom_icon'];
+            }
+        }
 
         $this->context->smarty->assign([
             'psr_hook_header' => (int) Configuration::get('PSR_HOOK_HEADER'),
@@ -288,9 +309,8 @@ class blockreassurance extends Module implements WidgetInterface
             'psr_text_color' => Configuration::get('PSR_TEXT_COLOR'),
             'psr_icon_color' => Configuration::get('PSR_ICON_COLOR'),
             'logo_path' => $this->logo_path,
-            'languages' => Language::getLanguages(),
-            'allblock' => ReassuranceActivity::getAllBlockByLang($id_lang, $this->context->shop->id),
-            'allblockByShop' => ReassuranceActivity::getAllBlockByShop(),
+            'languages' => Language::getLanguages(false),
+            'allblock' => $allblock,
             'currentPage' => $currentPage,
             'moduleAdminLink' => $moduleAdminLink,
             'img_path' => $this->img_path,
@@ -301,9 +321,10 @@ class blockreassurance extends Module implements WidgetInterface
             'folderIsWritable' => $this->folderUploadFilesHasGoodRights(),
             'folderPath' => $this->img_path_perso,
             // constants
-            'LINK_TYPE_NONE' => ReassuranceActivity::TYPE_LINK_NONE,
-            'LINK_TYPE_CMS' => ReassuranceActivity::TYPE_LINK_CMS_PAGE,
-            'LINK_TYPE_URL' => ReassuranceActivity::TYPE_LINK_URL,
+            'LINK_TYPE_NONE' => Psreassurance::TYPE_LINK_NONE,
+            'LINK_TYPE_CMS' => Psreassurance::TYPE_LINK_CMS_PAGE,
+            'LINK_TYPE_URL' => Psreassurance::TYPE_LINK_URL,
+            'fields_captions' => $fields_captions,
         ]);
 
         return $this->display(__FILE__, 'views/templates/admin/configure.tpl');
@@ -429,9 +450,10 @@ class blockreassurance extends Module implements WidgetInterface
      */
     public function getWidgetVariables($hookName = null, array $configuration = [])
     {
-        $blocks = ReassuranceActivity::getAllBlockByStatus(
-            $this->context->language->id,
-            $this->context->shop->id
+        /** @var PsreassuranceRepository $reassuranceRepository */
+        $reassuranceRepository = $this->get('block_reassurance_repository');
+        $blocks = $reassuranceRepository->getAllBlockByStatus(
+            $this->context->language->id
         );
 
         $elements = [];
@@ -447,10 +469,13 @@ class blockreassurance extends Module implements WidgetInterface
             $elements[$key]['text'] = $value['title'] . ' ' . $value['description'];
             $elements[$key]['title'] = $value['title'];
             $elements[$key]['description'] = $value['description'];
+            $elements[$key]['type_link'] = $value['type_link'];
+            $elements[$key]['link'] = $value['link'];
         }
 
         return [
             'elements' => $elements,
+            'LINK_TYPE_NONE' => Psreassurance::TYPE_LINK_NONE,
         ];
     }
 
@@ -487,16 +512,18 @@ class blockreassurance extends Module implements WidgetInterface
      */
     private function renderTemplateInHook($template)
     {
+        /** @var PsreassuranceRepository $reassuranceRepository */
+        $reassuranceRepository = $this->get('block_reassurance_repository');
         $id_lang = $this->context->language->id;
 
         $this->context->smarty->assign([
-            'blocks' => ReassuranceActivity::getAllBlockByStatus($id_lang, $this->context->shop->id),
+            'blocks' => $reassuranceRepository->getAllBlockByStatus($id_lang),
             'iconColor' => Configuration::get('PSR_ICON_COLOR'),
             'textColor' => Configuration::get('PSR_TEXT_COLOR'),
             // constants
-            'LINK_TYPE_NONE' => ReassuranceActivity::TYPE_LINK_NONE,
-            'LINK_TYPE_CMS' => ReassuranceActivity::TYPE_LINK_CMS_PAGE,
-            'LINK_TYPE_URL' => ReassuranceActivity::TYPE_LINK_URL,
+            'LINK_TYPE_NONE' => Psreassurance::TYPE_LINK_NONE,
+            'LINK_TYPE_CMS' => Psreassurance::TYPE_LINK_CMS_PAGE,
+            'LINK_TYPE_URL' => Psreassurance::TYPE_LINK_URL,
         ]);
 
         return $this->display(__FILE__, 'views/templates/hook/' . $template);
@@ -520,6 +547,7 @@ class blockreassurance extends Module implements WidgetInterface
             'successPosition' => $this->trans('Position changed successfully!', [], 'Modules.Blockreassurance.Admin'),
             'errorPosition' => $this->trans('An error occurred when switching position', [], 'Modules.Blockreassurance.Admin'),
             'txtConfirmRemoveBlock' => $this->trans('Are you sure?', [], 'Admin.Notifications.Warning'),
+            'successRemove' => $this->trans('Block deleted successfully!', [], 'Modules.Blockreassurance.Admin'),
             'errorRemove' => $this->trans('An error occurred when removing block', [], 'Modules.Blockreassurance.Admin'),
         ]);
     }

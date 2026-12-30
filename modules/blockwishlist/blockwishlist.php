@@ -1,21 +1,21 @@
 <?php
 /**
- * 2007-2020 PrestaShop and Contributors
+ * Copyright since 2007 PrestaShop SA and Contributors
+ * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
  *
  * NOTICE OF LICENSE
  *
- * This source file is subject to the Academic Free License 3.0 (AFL-3.0)
- * that is bundled with this package in the file LICENSE.txt.
+ * This source file is subject to the Academic Free License version 3.0
+ * that is bundled with this package in the file LICENSE.md.
  * It is also available through the world-wide-web at this URL:
  * https://opensource.org/licenses/AFL-3.0
  * If you did not receive a copy of the license and are unable to
  * obtain it through the world-wide-web, please send an email
  * to license@prestashop.com so we can send you a copy immediately.
  *
- * @author    PrestaShop SA <contact@prestashop.com>
- * @copyright 2007-2020 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License 3.0 (AFL-3.0)
- * International Registered Trademark & Property of PrestaShop SA
+ * @author    PrestaShop SA and Contributors <contact@prestashop.com>
+ * @copyright Since 2007 PrestaShop SA and Contributors
+ * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License version 3.0
  */
 
 use PrestaShop\Module\BlockWishList\Database\Install;
@@ -36,11 +36,14 @@ class BlockWishList extends Module
     const HOOKS = [
         'actionAdminControllerSetMedia',
         'actionFrontControllerSetMedia',
+        'actionAttributeDelete',
+        'actionProductDelete',
+        'actionProductAttributeDelete',
+        'deleteProductAttribute',
         'displayProductActions',
         'displayCustomerAccount',
-        'displayHeader',
+        'displayFooter',
         'displayAdminCustomers',
-        'displayProductAdditionalInfo',
         'displayMyAccountBlock',
     ];
 
@@ -69,16 +72,17 @@ class BlockWishList extends Module
     {
         $this->name = 'blockwishlist';
         $this->tab = 'front_office_features';
-        $this->version = '2.0.1';
+        $this->version = '4.0.2';
+        $this->module_key = '5146cc4d78e11a291d2e89104cc8b931';
         $this->author = 'PrestaShop';
         $this->need_instance = 0;
 
         parent::__construct();
 
         $this->displayName = $this->trans('Wishlist', [], 'Modules.Blockwishlist.Admin');
-        $this->description = $this->trans('Adds a block containing the customer\'s wishlists.', [], 'Modules.Blockwishlist.Admin');
+        $this->description = $this->trans('Allow customers to create wishlists to save their favorite products for later.', [], 'Modules.Blockwishlist.Admin');
         $this->ps_versions_compliancy = [
-            'min' => '1.7.6.0',
+            'min' => '8.2.0',
             'max' => _PS_VERSION_,
         ];
     }
@@ -119,13 +123,22 @@ class BlockWishList extends Module
      */
     public function hookActionAdminControllerSetMedia(array $params)
     {
-        $this->context->controller->addCss($this->getPathUri() . 'public/backoffice.css');
+        $cssPath = $this->getPathUri() . 'public/backoffice.css';
+        $jsPath = $this->getPathUri() . 'public/vendors.js';
+
+        if (version_compare(_PS_VERSION_, '9.0.0', '>=')) {
+            $this->context->controller->addCSS($cssPath);
+            $this->context->controller->addJS($jsPath);
+        } else {
+            $this->context->controller->addCss($cssPath);
+            $this->context->controller->addJS($jsPath);
+        }
     }
 
     /**
      * Add asset for Shop Front Office
      *
-     * @see https://devdocs.prestashop.com/1.7/themes/getting-started/asset-management/#without-a-front-controller-module
+     * @see https://devdocs.prestashop.com/8/themes/getting-started/asset-management/#without-a-front-controller-module
      *
      * @param array $params
      */
@@ -146,22 +159,40 @@ class BlockWishList extends Module
             'productsAlreadyTagged' => $productsTagged ?: [],
         ]);
 
-        $this->context->controller->registerStylesheet(
-            'blockwishlistController',
-            'modules/' . $this->name . '/public/wishlist.css',
-            [
-              'media' => 'all',
-              'priority' => 100,
-            ]
-        );
+        if ($this->context->controller instanceof FrontController) {
+            $this->context->controller->registerStylesheet(
+                'blockwishlistController',
+                'modules/' . $this->name . '/public/wishlist.css',
+                [
+                'media' => 'all',
+                'priority' => 100,
+                ]
+            );
 
-        $this->context->controller->registerJavascript(
-            'blockwishlistController',
-            'modules/' . $this->name . '/public/product.bundle.js',
-            [
-              'priority' => 100,
-            ]
-        );
+            $this->context->controller->registerJavascript(
+                'blockwishlistController',
+                'modules/' . $this->name . '/public/product.bundle.js',
+                [
+                'priority' => 100,
+                ]
+            );
+
+            $this->context->controller->registerJavascript(
+                'blockwishlistGraphql',
+                'modules/' . $this->name . '/public/graphql.js',
+                [
+                'priority' => 190,
+                ]
+            );
+
+            $this->context->controller->registerJavascript(
+                'blockwishlistVendors',
+                'modules/' . $this->name . '/public/vendors.js',
+                [
+                'priority' => 190,
+                ]
+            );
+        }
     }
 
     /**
@@ -179,6 +210,52 @@ class BlockWishList extends Module
         ]);
 
         return $this->fetch('module:blockwishlist/views/templates/hook/product/add-button.tpl');
+    }
+
+    public function hookActionProductDelete(array $params)
+    {
+        if (!isset($params['id_product'])) {
+            return;
+        }
+
+        WishList::removeProductFromWishlist($params['id_product']);
+        Statistics::removeProductFromStatistics($params['id_product']);
+    }
+
+    public function hookActionProductAttributeDelete(array $params)
+    {
+        if (!isset($params['id_product']) || !isset($params['id_product_attribute'])) {
+            return;
+        }
+
+        // Remove all attributes from a product
+        if (!empty($params['deleteAllAttributes'])) {
+            $this->hookActionProductDelete($params);
+
+            return;
+        }
+
+        WishList::removeProductFromWishlist($params['id_product'], $params['id_product_attribute']);
+        Statistics::removeProductFromStatistics($params['id_product'], $params['id_product_attribute']);
+    }
+
+    public function hookActionAttributeDelete(array $params)
+    {
+        if (!isset($params['id_attribute'])) {
+            return;
+        }
+
+        /*
+         * Because we don't know which product attributes were related to deleted attribute
+         * since they are already gone from database, we just remove any leftovers.
+         */
+        WishList::removeNonExistingProductAttributesFromWishlist();
+        Statistics::removeNonExistingProductAttributesFromStatistics();
+    }
+
+    public function hookDeleteProductAttribute(array $params)
+    {
+        $this->hookActionProductAttributeDelete($params);
     }
 
     /**
@@ -233,21 +310,23 @@ class BlockWishList extends Module
     }
 
     /**
-     * This hook adds additional elements in the head section of your pages (head section of html)
+     * This hook adds additional elements in the footer section of your pages
      *
      * @param array $params
      *
      * @return string
      */
-    public function hookDisplayHeader(array $params)
+    public function hookDisplayFooter(array $params)
     {
         $this->smarty->assign([
-            'context' => $this->context->controller->php_self,
+            'context' => $this->context->controller instanceof Controller ? $this->context->controller->php_self : '',
             'url' => $this->context->link->getModuleLink('blockwishlist', 'action', ['action' => 'getAllWishlist']),
+            'deleteListUrl' => $this->context->link->getModuleLink('blockwishlist', 'action', ['action' => 'deleteWishlist']),
             'createUrl' => $this->context->link->getModuleLink('blockwishlist', 'action', ['action' => 'createNewWishlist']),
             'deleteProductUrl' => $this->context->link->getModuleLink('blockwishlist', 'action', ['action' => 'deleteProductFromWishlist']),
             'addUrl' => $this->context->link->getModuleLink('blockwishlist', 'action', ['action' => 'addProductToWishlist']),
             'newWishlistCTA' => Configuration::get('blockwishlist_CreateButtonLabel', $this->context->language->id),
+            'wishlistsTitlePage' => Configuration::get('blockwishlist_WishlistPageName', $this->context->language->id),
         ]);
 
         return $this->fetch('module:blockwishlist/views/templates/hook/displayHeader.tpl');

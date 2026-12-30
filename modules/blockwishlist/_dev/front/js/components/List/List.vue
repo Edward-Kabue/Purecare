@@ -1,20 +1,20 @@
 <!--**
- * 2007-2020 PrestaShop and Contributors
+ * Copyright since 2007 PrestaShop SA and Contributors
+ * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
  *
  * NOTICE OF LICENSE
  *
- * This source file is subject to the Academic Free License 3.0 (AFL-3.0)
- * that is bundled with this package in the file LICENSE.txt.
+ * This source file is subject to the Academic Free License version 3.0
+ * that is bundled with this package in the file LICENSE.md.
  * It is also available through the world-wide-web at this URL:
  * https://opensource.org/licenses/AFL-3.0
  * If you did not receive a copy of the license and are unable to
  * obtain it through the world-wide-web, please send an email
  * to license@prestashop.com so we can send you a copy immediately.
  *
- * @author    PrestaShop SA <contact@prestashop.com>
- * @copyright 2007-2020 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License 3.0 (AFL-3.0)
- * International Registered Trademark & Property of PrestaShop SA
+ * @author    PrestaShop SA and Contributors <contact@prestashop.com>
+ * @copyright Since 2007 PrestaShop SA and Contributors
+ * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License version 3.0
  *-->
 <template>
   <div class="wishlist-list-container">
@@ -242,16 +242,16 @@
       margin-bottom: 0;
 
       &-empty {
-        font-size: 30;
+        font-size: 1.875rem;
         text-align: center;
-        padding: 30px;
-        padding-bottom: 20px;
+        padding: 1.875rem;
+        padding-bottom: 1.25rem;
         font-weight: bold;
         color: #000;
       }
 
       &-loader {
-        padding: 0 20px;
+        padding: 0 1.25rem;
         width: 100%;
       }
 
@@ -272,11 +272,11 @@
           display: flex;
           justify-content: space-between;
           align-items: center;
-          padding: 24px 20px;
+          padding: 1.5rem 1.25rem;
         }
 
         .dropdown-menu {
-          right: 20px;
+          right: 1.25rem;
           left: inherit;
           display: flex;
           flex-direction: column;
@@ -284,6 +284,7 @@
 
         &-right {
           position: relative;
+          white-space: nowrap;
 
           > button {
             transition: 0.25s ease-out;
@@ -300,14 +301,14 @@
           .dropdown-menu {
             box-sizing: border-box;
             border: 1px solid #e5e5e5;
-            border-radius: 4px;
+            border-radius: 0.25rem;
             background-color: #ffffff;
-            box-shadow: 2px 2px 10px 0 rgba(0, 0, 0, 0.2);
+            box-shadow: 0.125rem 0.125rem 0.625rem 0 rgba(0, 0, 0, 0.2);
             padding: 0;
             overflow: hidden;
 
             > button {
-              padding: 10px 20px;
+              padding: 0.625rem 1.25rem;
               transition: 0.2s ease-out;
               text-align: left;
 
@@ -320,19 +321,20 @@
 
         &-title {
           color: #232323;
-          font-size: 16px;
+          font-size: 1rem;
           font-weight: bold;
           letter-spacing: 0;
-          line-height: 22px;
+          line-height: 1.375rem;
           margin-bottom: 0;
+          word-break: break-word;
 
           span {
             color: #7a7a7a;
-            font-size: 16px;
+            font-size: 1rem;
             letter-spacing: 0;
-            line-height: 22px;
+            line-height: 1.375rem;
             font-weight: normal;
-            margin-left: 5px;
+            margin-left: 0.3125rem;
           }
         }
 

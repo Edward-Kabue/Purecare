@@ -1,0 +1,1 @@
+(()=>{"use strict";var o={428(o){o.exports=window.jQuery}};const t={};var n=function n(r){const i=t[r];if(void 0!==i)return i.exports;const s=t[r]={exports:{}};return o[r](s,s.exports,n),s.exports}(428);n(()=>{window.prestashop.component.initComponents(["MultistoreConfigField"])}),window.administration={}})();
