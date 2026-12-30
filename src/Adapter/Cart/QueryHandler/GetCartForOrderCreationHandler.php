@@ -1,34 +1,13 @@
 <?php
 /**
- * Copyright since 2007 PrestaShop SA and Contributors
- * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
- *
- * NOTICE OF LICENSE
- *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.md.
- * It is also available through the world-wide-web at this URL:
- * https://opensource.org/licenses/OSL-3.0
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to https://devdocs.prestashop.com/ for more information.
- *
- * @author    PrestaShop SA and Contributors <contact@prestashop.com>
- * @copyright Since 2007 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/OSL-3.0 Open Software License (OSL 3.0)
+ * For the full copyright and license information, please view the
+ * docs/licenses/LICENSE.txt file that was distributed with this source code.
  */
 
 namespace PrestaShop\PrestaShop\Adapter\Cart\QueryHandler;
 
 use Address;
 use AddressFormat;
-use Carrier;
 use Cart;
 use CartRule;
 use Currency;
@@ -38,6 +17,7 @@ use Message;
 use PrestaShop\Decimal\DecimalNumber;
 use PrestaShop\PrestaShop\Adapter\Cart\AbstractCartHandler;
 use PrestaShop\PrestaShop\Adapter\ContextStateManager;
+use PrestaShop\PrestaShop\Core\CommandBus\Attributes\AsQueryHandler;
 use PrestaShop\PrestaShop\Core\Domain\Cart\Exception\CartNotFoundException;
 use PrestaShop\PrestaShop\Core\Domain\Cart\Query\GetCartForOrderCreation;
 use PrestaShop\PrestaShop\Core\Domain\Cart\QueryHandler\GetCartForOrderCreationHandlerInterface;
@@ -54,12 +34,12 @@ use PrestaShop\PrestaShop\Core\Localization\LocaleInterface;
 use PrestaShopException;
 use Product;
 use Shop;
-use Symfony\Component\Translation\TranslatorInterface;
 use Tools;
 
 /**
  * Handles GetCartForOrderCreation query using legacy object models
  */
+#[AsQueryHandler]
 final class GetCartForOrderCreationHandler extends AbstractCartHandler implements GetCartForOrderCreationHandlerInterface
 {
     /**
@@ -83,29 +63,21 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
     private $contextStateManager;
 
     /**
-     * @var TranslatorInterface
-     */
-    private $translator;
-
-    /**
      * @param LocaleInterface $locale
      * @param int $contextLangId
      * @param Link $contextLink
      * @param ContextStateManager $contextStateManager
-     * @param TranslatorInterface $translator
      */
     public function __construct(
         LocaleInterface $locale,
         int $contextLangId,
         Link $contextLink,
-        ContextStateManager $contextStateManager,
-        TranslatorInterface $translator
+        ContextStateManager $contextStateManager
     ) {
         $this->locale = $locale;
         $this->contextLangId = $contextLangId;
         $this->contextLink = $contextLink;
         $this->contextStateManager = $contextStateManager;
-        $this->translator = $translator;
     }
 
     /**
@@ -150,7 +122,8 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
                 $this->extractCartRulesFromLegacySummary($cart, $legacySummary, $currency, $query->hideDiscounts()),
                 $addresses,
                 $this->extractSummaryFromLegacySummary($legacySummary, $currency, $cart),
-                $addresses ? $this->extractShippingFromLegacySummary($cart, $legacySummary, $query->hideDiscounts()) : null
+                $addresses ? $this->extractShippingFromLegacySummary($cart, $legacySummary, $query->hideDiscounts()) : null,
+                (int) $cart->id_customer
             );
         } finally {
             $this->contextStateManager->restorePreviousContext();
@@ -239,7 +212,7 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
 
                 if (isset($cartRules[$giftRuleId])) {
                     // it is possible that one cart rule can have a gift product, but also have other conditions,
-                    //so we need to sum their reduction values
+                    // so we need to sum their reduction values
                     /** @var CartForOrderCreation\CartRule $cartRule */
                     $cartRule = $cartRules[$giftRuleId];
                     $finalValue = $finalValue->plus(new DecimalNumber($cartRule->getValue()));
@@ -272,7 +245,7 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
         foreach ($legacySummary['products'] as $product) {
             $productKey = $this->generateUniqueProductKey($product);
 
-            //decrease product quantity for each identical product which is marked as gift
+            // decrease product quantity for each identical product which is marked as gift
             if (isset($mergedGifts[$productKey])) {
                 $identicalGiftedProduct = $mergedGifts[$productKey];
                 $product['quantity'] -= $identicalGiftedProduct['quantity'];
@@ -322,7 +295,7 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
                 $mergedGifts[$productKey] = $giftProduct;
                 $mergedGifts[$productKey]['quantity'] = 1;
             } else {
-                //increase existing gift quantity by 1
+                // increase existing gift quantity by 1
                 ++$mergedGifts[$productKey]['quantity'];
             }
         }
@@ -359,23 +332,27 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
         $deliveryOptionsByAddress = $cart->getDeliveryOptionList();
         $deliveryAddress = (int) $cart->id_address_delivery;
 
-        //Check if there is any delivery options available for cart delivery address
-        if (!array_key_exists($deliveryAddress, $deliveryOptionsByAddress)) {
+        // Check if there is any delivery options available for cart delivery address
+        if (!array_key_exists($deliveryAddress, $deliveryOptionsByAddress) && !$cart->isVirtualCart()) {
             return null;
         }
 
-        /** @var Carrier $carrier */
-        $carrier = $legacySummary['carrier'];
+        // Resolve the displayed carrier from the same delivery option used for the shipping total.
+        $selectedOption = $cart->getDeliveryOption(null, false, false)[$deliveryAddress] ?? '';
+        $selectedCarrierId = array_key_first($deliveryOptionsByAddress[$deliveryAddress][$selectedOption]['carrier_list'] ?? []);
+
+        // Apply free shipping to the displayed amount when discounts are hidden.
         $isFreeShipping = !empty($cart->getCartRules(CartRule::FILTER_ACTION_SHIPPING));
 
         return new CartShipping(
             $isFreeShipping && $hideDiscounts ? '0' : (string) $legacySummary['total_shipping'],
             $isFreeShipping,
             $this->fetchCartDeliveryOptions($deliveryOptionsByAddress, $deliveryAddress),
-            (int) $carrier->id ?: null,
+            $selectedCarrierId,
             (bool) $cart->gift,
             (bool) $cart->recyclable,
-            $cart->gift_message
+            $cart->gift_message,
+            $cart->isVirtualCart()
         );
     }
 
@@ -390,6 +367,9 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
     private function fetchCartDeliveryOptions(array $deliveryOptionsByAddress, int $deliveryAddressId)
     {
         $deliveryOptions = [];
+        if (empty($deliveryOptionsByAddress)) {
+            return $deliveryOptions;
+        }
         // legacy multishipping feature allowed to split cart shipping to multiple addresses.
         // now when the multishipping feature is removed
         // the list of carriers should be shared across whole cart for single delivery address
@@ -405,7 +385,7 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
             }
         }
 
-        //make sure array is not associative
+        // make sure array is not associative
         return array_values($deliveryOptions);
     }
 
@@ -440,7 +420,7 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
             $orderMessage,
             $this->contextLink->getPageLink(
                 'order',
-                false,
+                null,
                 (int) $cart->getAssociatedLanguage()->getId(),
                 http_build_query([
                     'step' => 3,
@@ -483,7 +463,7 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
             return null;
         }
 
-        return new CartForOrderCreation\Customization($customizationId, $productCustomizedFieldsData);
+        return new Customization($customizationId, $productCustomizedFieldsData);
     }
 
     /**
@@ -545,9 +525,9 @@ final class GetCartForOrderCreationHandler extends AbstractCartHandler implement
             $product['name'],
             isset($product['attributes_small']) ? $product['attributes_small'] : '',
             $product['reference'],
-            Tools::ps_round($product['price'], $currency->precision),
+            (string) Tools::ps_round($product['price'], $currency->precision),
             $product['quantity'],
-            Tools::ps_round($product['total'], $currency->precision),
+            (string) Tools::ps_round($product['total'], $currency->precision),
             $this->contextLink->getImageLink($product['link_rewrite'], $product['id_image'], 'small_default'),
             $this->getProductCustomizedData($cart, $product),
             Product::getQuantity(

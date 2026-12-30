@@ -34,7 +34,7 @@ class ProductCommentsPostCommentModuleFrontController extends ModuleFrontControl
     public function display()
     {
         header('Content-Type: application/json');
-        if (!(int) $this->context->cookie->id_customer && !Configuration::get('PRODUCT_COMMENTS_ALLOW_GUESTS')) {
+        if (!$this->context->customer->isLogged() && !Configuration::get('PRODUCT_COMMENTS_ALLOW_GUESTS')) {
             $this->ajaxRender(
                 json_encode(
                     [
@@ -53,7 +53,7 @@ class ProductCommentsPostCommentModuleFrontController extends ModuleFrontControl
                 )
             );
 
-            return false;
+            return;
         }
 
         $id_product = (int) Tools::getValue('id_product');
@@ -79,7 +79,7 @@ class ProductCommentsPostCommentModuleFrontController extends ModuleFrontControl
                 )
             );
 
-            return false;
+            return;
         }
 
         /** @var EntityManagerInterface $entityManager */
@@ -110,7 +110,7 @@ class ProductCommentsPostCommentModuleFrontController extends ModuleFrontControl
                 )
             );
 
-            return false;
+            return;
         }
 
         $entityManager->persist($productComment);

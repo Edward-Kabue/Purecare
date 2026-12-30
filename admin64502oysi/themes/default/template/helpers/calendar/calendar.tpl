@@ -1,26 +1,6 @@
 {**
- * Copyright since 2007 PrestaShop SA and Contributors
- * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
- *
- * NOTICE OF LICENSE
- *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.md.
- * It is also available through the world-wide-web at this URL:
- * https://opensource.org/licenses/OSL-3.0
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to https://devdocs.prestashop.com/ for more information.
- *
- * @author    PrestaShop SA and Contributors <contact@prestashop.com>
- * @copyright Since 2007 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/OSL-3.0 Open Software License (OSL 3.0)
+ * For the full copyright and license information, please view the
+ * docs/licenses/LICENSE.txt file that was distributed with this source code.
  *}
 <div id="datepicker" class="row row-padding-top hide">
 	<div class="col-lg-12">
@@ -77,13 +57,13 @@
 										{l s='Compare to'}
 									</label>
 								</span>
-								<select id="compare-options" class="form-control fixed-width-lg pull-right" name="compare_date_option"{if is_null($compare_date_from) || is_null($compare_date_to)} disabled="disabled"{/if}>
+								<select id="compare-options" class="form-control fixed-width-lg pull-right" name="compare_date_option"{if $compare_date_from === null || $compare_date_to === null} disabled="disabled"{/if}>
 									<option value="1" {if $compare_option == 1}selected="selected"{/if} label="{l s='Previous period'}">{l s='Previous period'}</option>
 									<option value="2" {if $compare_option == 2}selected="selected"{/if} label="{l s='Previous Year'}">{l s='Previous year'}</option>
 									<option value="3" {if $compare_option == 3}selected="selected"{/if} label="{l s='Custom'}">{l s='Custom'}</option>
 								</select>
 							</div>
-							<div class="form-date-body" id="form-date-body-compare"{if is_null($compare_date_from) || is_null($compare_date_to)} style="display: none;"{/if}>
+							<div class="form-date-body" id="form-date-body-compare"{if $compare_date_from === null || $compare_date_to === null} style="display: none;"{/if}>
 								<label>{l s='From'}</label>
 								<input id="date-start-compare" class="date-input form-control" type="text" placeholder="Start" name="compare_date_from" value="{$compare_date_from}" data-date-format="{$date_format}" tabindex="4" />
 								<label>{l s='to'}</label>
@@ -92,12 +72,10 @@
 							</div>
 						</div>
 						<div class='form-date-actions'>
-							<button class='btn btn-link' type='button' id="datepicker-cancel" tabindex="7">
-								<i class='icon-remove'></i>
+							<button class='btn btn-default' type='button' id="datepicker-cancel" tabindex="7">
 								{l s='Cancel' d='Admin.Actions'}
 							</button>
 							<button class='btn btn-default pull-right' type='submit' name="submitDateRange" tabindex="6">
-								<i class='icon-ok text-success'></i>
 								{l s='Apply' d='Admin.Actions'}
 							</button>
 						</div>

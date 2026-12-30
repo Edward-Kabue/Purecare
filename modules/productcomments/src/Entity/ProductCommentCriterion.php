@@ -26,7 +26,9 @@
 
 namespace PrestaShop\Module\ProductComment\Entity;
 
+use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\ORM\Mapping as ORM;
+use Validate;
 
 /**
  * @ORM\Table()
@@ -34,6 +36,7 @@ use Doctrine\ORM\Mapping as ORM;
  */
 class ProductCommentCriterion
 {
+    const NAME_MAX_LENGTH = 64;
     const ENTIRE_CATALOG_TYPE = 1;
     const CATEGORIES_TYPE = 2;
     const PRODUCTS_TYPE = 3;
@@ -62,50 +65,143 @@ class ProductCommentCriterion
     private $active = false;
 
     /**
-     * @return int
+     * @ORM\OneToMany(targetEntity="PrestaShop\Module\ProductComment\Entity\ProductCommentCriterionLang", cascade={"persist", "remove"}, mappedBy="productcommentcriterion")
      */
-    public function getId()
+    private $criterionLangs;
+
+    /**
+     * @var array
+     *
+     * @todo implement as ORM\OneToMany in the future
+     */
+    private $categories;
+
+    /**
+     * @var array
+     *
+     * @todo implement as ORM\OneToMany in the future
+     */
+    private $products;
+
+    public function __construct()
+    {
+        $this->criterionLangs = new ArrayCollection();
+    }
+
+    /**
+     * @return ArrayCollection
+     */
+    public function getCriterionLangs()
+    {
+        return $this->criterionLangs;
+    }
+
+    /**
+     * @return ProductCommentCriterionLang|null
+     */
+    public function getCriterionLangByLangId(int $langId)
+    {
+        foreach ($this->criterionLangs as $criterionLang) {
+            if ($langId === $criterionLang->getLang()->getId()) {
+                return $criterionLang;
+            }
+        }
+
+        return null;
+    }
+
+    public function addCriterionLang(ProductCommentCriterionLang $criterionLang): self
+    {
+        $criterionLang->setProductCommentCriterion($this);
+        $this->criterionLangs->add($criterionLang);
+
+        return $this;
+    }
+
+    public function getCriterionName(): string
+    {
+        if ($this->criterionLangs->count() <= 0) {
+            return '';
+        }
+
+        $criterionLang = $this->criterionLangs->first();
+
+        return $criterionLang->getName();
+    }
+
+    /**
+     * @return array
+     */
+    public function getCategories()
+    {
+        return $this->categories;
+    }
+
+    /**
+     * @param array $selectedCategories
+     */
+    public function setCategories($selectedCategories): self
+    {
+        $this->categories = $selectedCategories;
+
+        return $this;
+    }
+
+    /**
+     * @return array
+     */
+    public function getProducts()
+    {
+        return $this->products;
+    }
+
+    /**
+     * @param array $selectedProducts
+     */
+    public function setProducts($selectedProducts): self
+    {
+        $this->products = $selectedProducts;
+
+        return $this;
+    }
+
+    public function getId(): int
     {
         return $this->id;
     }
 
-    /**
-     * @return int
-     */
-    public function getType()
+    public function getType(): int
     {
         return $this->type;
     }
 
-    /**
-     * @param int $type
-     *
-     * @return ProductCommentCriterion
-     */
-    public function setType($type)
+    public function setType(int $type): self
     {
         $this->type = $type;
 
         return $this;
     }
 
-    /**
-     * @return bool
-     */
-    public function isActive()
+    public function isActive(): bool
     {
         return $this->active;
     }
 
-    /**
-     * @param bool $active
-     *
-     * @return ProductCommentCriterion
-     */
-    public function setActive($active)
+    public function setActive(bool $active): self
     {
         $this->active = $active;
 
         return $this;
+    }
+
+    public function isValid(): bool
+    {
+        foreach ($this->criterionLangs as $criterionLang) {
+            if (!Validate::isGenericName($criterionLang->getName())) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

@@ -39,10 +39,16 @@ jQuery(document).ready(function () {
   const commentPostedModal = $('#product-comment-posted-modal');
   const commentPostErrorModal = $('#product-comment-post-error');
 
+  const criterionsList = $('#criterions_list');
+  criterionsList.append('<div id="ratingNotChosen">* ' + productCommentMandatoryMessage + '</div>');
+  const criterionsInfo = $('#ratingNotChosen');  
+
   function showPostCommentModal() {
     commentPostedModal.modal('hide');
     commentPostErrorModal.modal('hide');
     postCommentModal.modal('show');
+    ratingChosen = false;
+    criterionsInfo.hide();
   }
 
   function showCommentPostedModal() {
@@ -65,7 +71,7 @@ jQuery(document).ready(function () {
     $('#post-product-comment-form input[type="text"]').removeClass('valid error');
     $('#post-product-comment-form textarea').val('');
     $('#post-product-comment-form textarea').removeClass('valid error');
-    $('#post-product-comment-form .criterion-rating input').val(3).change();
+    $('#post-product-comment-form .criterion-rating input').val(3).trigger('change');
   }
 
   function initCommentModal() {
@@ -75,7 +81,7 @@ jQuery(document).ready(function () {
       showPostCommentModal();
     });
 
-    $('#post-product-comment-form').submit(submitCommentForm);
+    $('#post-product-comment-form').on('submit', submitCommentForm);
   }
 
   function submitCommentForm(event) {
@@ -122,7 +128,14 @@ jQuery(document).ready(function () {
         $(fieldSelector).removeClass('error');
         $(fieldSelector).addClass('valid');
       }
-    });
+           
+      if (!ratingChosen) {
+        criterionsInfo.show();
+        isValid = false;
+      } else {
+        criterionsInfo.hide();
+      }
+    });  
 
     return isValid;
   }

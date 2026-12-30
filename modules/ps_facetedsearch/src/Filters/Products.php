@@ -23,6 +23,7 @@ namespace PrestaShop\Module\FacetedSearch\Filters;
 use Configuration;
 use PrestaShop\Module\FacetedSearch\Adapter\AbstractAdapter;
 use PrestaShop\Module\FacetedSearch\Product\Search;
+use PrestaShop\PrestaShop\Core\Product\Search\ProductSearchQuery;
 use Product;
 use Validate;
 
@@ -53,27 +54,36 @@ class Products
     }
 
     /**
-     * Get the products associated with the current filters
+     * Get the products associated with the current filters.
      *
-     * @param int $productsPerPage
-     * @param int $page
-     * @param string $orderBy
-     * @param string $orderWay
+     * @param ProductSearchQuery $query
      * @param array $selectedFilters
      *
      * @return array
      */
     public function getProductByFilters(
-        $productsPerPage,
-        $page,
-        $orderBy,
-        $orderWay,
-        $selectedFilters = []
+        ProductSearchQuery $query,
+        array $selectedFilters = []
     ) {
+        // Load sorting type and direction, validate it and apply fallback if needed
+        $orderBy = $query->getSortOrder()->toLegacyOrderBy(false);
+        $orderWay = $query->getSortOrder()->toLegacyOrderWay();
         $orderWay = Validate::isOrderWay($orderWay) ? $orderWay : 'ASC';
         $orderBy = Validate::isOrderBy($orderBy) ? $orderBy : 'position';
 
-        $this->searchAdapter->setLimit((int) $productsPerPage, ((int) $page - 1) * $productsPerPage);
+        // A product has one position per category it belongs to. When the listing spans a subtree
+        // (PS_LAYERED_FULL_TREE), the rows are restricted with nleft/nright rather than to the browsed
+        // category, so `position` is not functionally dependent on the product the query groups by and
+        // the value picked is whichever row the server happens to keep. Pin the ordering to the browsed
+        // category; a product reached only through a subcategory has no position here and is listed after
+        // the ones the merchant did arrange.
+        if ($orderBy === 'position' && $query->getIdCategory()) {
+            $positionInCategory = 'MIN(IF(cp.id_category = ' . (int) $query->getIdCategory() . ', cp.position, NULL))';
+            $this->searchAdapter->addSelectField('position');
+            $orderBy = 'ISNULL(' . $positionInCategory . ') ASC, ' . $positionInCategory;
+        }
+
+        // Apply it to the filter
         $this->searchAdapter->setOrderField($orderBy);
         $this->searchAdapter->setOrderDirection($orderWay);
 
@@ -85,19 +95,29 @@ class Products
             $this->searchAdapter->addSelectField('price_max');
         }
 
-        $matchingProductList = $this->searchAdapter->execute();
+        // Get full list of matching products
+        $fullProductList = $this->searchAdapter->execute();
 
-        $this->pricePostFiltering($matchingProductList, $selectedFilters);
+        // Count them
+        $totalProductCount = count($fullProductList);
 
-        $nbrProducts = $this->searchAdapter->count();
+        // Get pagination
+        $productsPerPage = (int) $query->getResultsPerPage();
+        $page = (int) $query->getPage();
 
-        if (empty($nbrProducts)) {
-            $matchingProductList = [];
-        }
+        // Cut them down by pagination
+        $finalProductList = array_slice(
+            $fullProductList,
+            ($page - 1) * $productsPerPage,
+            $productsPerPage
+        );
+
+        // And run post filter
+        $this->pricePostFiltering($finalProductList, $selectedFilters);
 
         return [
-            'products' => $matchingProductList,
-            'count' => $nbrProducts,
+            'products' => $finalProductList,
+            'count' => $totalProductCount,
         ];
     }
 

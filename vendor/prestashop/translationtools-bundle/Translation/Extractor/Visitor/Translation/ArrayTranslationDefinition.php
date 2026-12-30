@@ -1,4 +1,12 @@
 <?php
+/**
+ * This file is authored by PrestaShop SA and Contributors <contact@prestashop.com>
+ *
+ * It is distributed under MIT license.
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
 
 namespace PrestaShop\TranslationToolsBundle\Translation\Extractor\Visitor\Translation;
 
@@ -39,7 +47,7 @@ class ArrayTranslationDefinition extends AbstractTranslationNodeVisitor
             return [];
         }
 
-        /** @var $node Node\Expr\Array_ */
+        /** @var Node\Expr\Array_ $node */
         $translation = [
             'source' => null,
             'domain' => null,
@@ -91,7 +99,7 @@ class ArrayTranslationDefinition extends AbstractTranslationNodeVisitor
     {
         return
             $node instanceof Node\Expr\Array_
-            && (in_array(count($node->items), [2, 3]))
+            && in_array(count($node->items), [2, 3])
         ;
     }
 }

@@ -1,26 +1,6 @@
-<!--**
- * Copyright since 2007 PrestaShop SA and Contributors
- * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
- *
- * NOTICE OF LICENSE
- *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.md.
- * It is also available through the world-wide-web at this URL:
- * https://opensource.org/licenses/OSL-3.0
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to https://devdocs.prestashop.com/ for more information.
- *
- * @author    PrestaShop SA and Contributors <contact@prestashop.com>
- * @copyright Since 2007 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/OSL-3.0 Open Software License (OSL 3.0)
+<!--*
+ * For the full copyright and license information, please view the
+ * docs/licenses/LICENSE.txt file that was distributed with this source code.
  *-->
 <template>
   <nav
@@ -38,7 +18,7 @@
         <a
           v-show="activeLeftArrow"
           class="float-left page-link"
-          @click="prev($event)"
+          @click="prev()"
           href="#"
         >
           <span class="sr-only">Previous</span>
@@ -78,7 +58,7 @@
         <a
           v-show="activeRightArrow"
           class="float-left page-link"
-          @click="next($event)"
+          @click="next()"
           href="#"
         >
           <span class="sr-only">Next</span>
@@ -88,8 +68,10 @@
   </nav>
 </template>
 
-<script>
-  export default {
+<script lang="ts">
+  import {defineComponent} from 'vue';
+
+  export default defineComponent({
     props: {
       pagesCount: {
         type: Number,
@@ -101,27 +83,27 @@
       },
     },
     computed: {
-      isMultiPagination() {
+      isMultiPagination(): boolean {
         return this.pagesCount > this.multiPagesActivationLimit;
       },
-      activeLeftArrow() {
+      activeLeftArrow(): boolean {
         return this.currentIndex !== 1;
       },
-      activeRightArrow() {
+      activeRightArrow(): boolean {
         return this.currentIndex !== this.pagesCount;
       },
-      pagesToDisplay() {
+      pagesToDisplay(): number {
         return this.multiPagesToDisplay;
       },
-      displayPagination() {
+      displayPagination(): boolean {
         return this.pagesCount > 1;
       },
     },
     methods: {
-      checkCurrentIndex(index) {
+      checkCurrentIndex(index: number): boolean {
         return this.currentIndex === index;
       },
-      showIndex(index) {
+      showIndex(index: number): boolean {
         const startPaginationIndex = index < this.currentIndex + this.multiPagesToDisplay;
         const lastPaginationIndex = index > this.currentIndex - this.multiPagesToDisplay;
         const indexToDisplay = startPaginationIndex && lastPaginationIndex;
@@ -133,10 +115,10 @@
         }
         return indexToDisplay || firstIndex || lastIndex;
       },
-      changePage(pageIndex) {
+      changePage(pageIndex: number): void {
         this.$emit('pageChanged', pageIndex);
       },
-      showFirstDots(index) {
+      showFirstDots(index: number): boolean {
         const pagesToDisplay = this.pagesCount - this.multiPagesToDisplay;
 
         if (!this.isMultiPagination) {
@@ -144,26 +126,28 @@
         }
         return index === this.pagesCount && this.currentIndex <= pagesToDisplay;
       },
-      showLastDots(index) {
+      showLastDots(index: number): boolean {
         if (!this.isMultiPagination) {
           return this.isMultiPagination;
         }
         return index === 1 && this.currentIndex > this.multiPagesToDisplay;
       },
-      prev() {
+      prev(): void {
         if (this.currentIndex > 1) {
           this.changePage(this.currentIndex - 1);
         }
       },
-      next() {
+      next(): void {
         if (this.currentIndex < this.pagesCount) {
           this.changePage(this.currentIndex + 1);
         }
       },
     },
-    data: () => ({
-      multiPagesToDisplay: 2,
-      multiPagesActivationLimit: 5,
-    }),
-  };
+    data() {
+      return {
+        multiPagesToDisplay: 2,
+        multiPagesActivationLimit: 5,
+      };
+    },
+  });
 </script>

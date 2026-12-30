@@ -26,6 +26,7 @@
     <input type="hidden" name="id_layered_filter" id="id_layered_filter" value="{$id_layered_filter}" />
 
     {include file='./_partials/header.tpl'}
+    {include file='./_partials/controllers.tpl'}
     {include file='./_partials/categories-tree.tpl'}
     {include file='./_partials/shops.tpl'}
 
@@ -46,7 +47,7 @@
             </span>
           </header>
           <section class="filter_list">
-            <ul id="" class="list-unstyled sortable">
+            <ul class="list-unstyled sortable" id="list-filters">
 
               {foreach from=$default_filters item=filter key=filterId}
                 <li class="filter_list_item row" draggable="true">
@@ -196,6 +197,7 @@
                       <div class="col-lg-6">
                         <select name="layered_selection_feat_{(int)$feature['id_feature']}_filter_type">
                           <option value="0">{l s='Checkbox' d='Modules.Facetedsearch.Admin'}</option>
+                          <option value="4">{l s='Checkbox (AND)' d='Modules.Facetedsearch.Admin'}</option>
                           <option value="1">{l s='Radio button' d='Modules.Facetedsearch.Admin'}</option>
                           <option value="2">{l s='Drop-down list' d='Modules.Facetedsearch.Admin'}</option>
                         </select>

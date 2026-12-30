@@ -1,28 +1,10 @@
 <?php
 /**
- * Copyright since 2007 PrestaShop SA and Contributors
- * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
- *
- * NOTICE OF LICENSE
- *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.md.
- * It is also available through the world-wide-web at this URL:
- * https://opensource.org/licenses/OSL-3.0
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to https://devdocs.prestashop.com/ for more information.
- *
- * @author    PrestaShop SA and Contributors <contact@prestashop.com>
- * @copyright Since 2007 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/OSL-3.0 Open Software License (OSL 3.0)
+ * For the full copyright and license information, please view the
+ * docs/licenses/LICENSE.txt file that was distributed with this source code.
  */
+
+use PrestaShopBundle\Form\Admin\Type\FormattedTextareaType;
 
 /**
  * Class PrestaShopLoggerCore.
@@ -32,10 +14,11 @@ class PrestaShopLoggerCore extends ObjectModel
     /**
      * List of log level types.
      */
-    const LOG_SEVERITY_LEVEL_INFORMATIVE = 1;
-    const LOG_SEVERITY_LEVEL_WARNING = 2;
-    const LOG_SEVERITY_LEVEL_ERROR = 3;
-    const LOG_SEVERITY_LEVEL_MAJOR = 4;
+    public const LOG_SEVERITY_LEVEL_DEBUG = 0;
+    public const LOG_SEVERITY_LEVEL_INFORMATIVE = 1;
+    public const LOG_SEVERITY_LEVEL_WARNING = 2;
+    public const LOG_SEVERITY_LEVEL_ERROR = 3;
+    public const LOG_SEVERITY_LEVEL_MAJOR = 4;
 
     /** @var int Log id */
     public $id_log;
@@ -76,6 +59,11 @@ class PrestaShopLoggerCore extends ObjectModel
     /** @var bool In all shops */
     public $in_all_shops;
 
+    /** @var string|null */
+    public $hash;
+
+    protected static int $minLevelInDb;
+
     /**
      * @see ObjectModel::$definition
      */
@@ -85,14 +73,14 @@ class PrestaShopLoggerCore extends ObjectModel
         'fields' => [
             'severity' => ['type' => self::TYPE_INT, 'validate' => 'isInt', 'required' => true],
             'error_code' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt'],
-            'message' => ['type' => self::TYPE_STRING, 'validate' => 'isString', 'required' => true],
+            'message' => ['type' => self::TYPE_STRING, 'validate' => 'isString', 'required' => true, 'size' => FormattedTextareaType::LIMIT_MEDIUMTEXT_UTF8_MB4],
             'object_id' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt'],
             'id_shop' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt', 'allow_null' => true],
             'id_shop_group' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt', 'allow_null' => true],
             'id_lang' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt', 'allow_null' => true],
             'in_all_shops' => ['type' => self::TYPE_BOOL, 'validate' => 'isBool'],
             'id_employee' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt'],
-            'object_type' => ['type' => self::TYPE_STRING, 'validate' => 'isName'],
+            'object_type' => ['type' => self::TYPE_STRING, 'validate' => 'isValidObjectClassName', 'size' => 32],
             'date_add' => ['type' => self::TYPE_DATE, 'validate' => 'isDate'],
             'date_upd' => ['type' => self::TYPE_DATE, 'validate' => 'isDate'],
         ],
@@ -103,7 +91,6 @@ class PrestaShopLoggerCore extends ObjectModel
     /**
      * Send e-mail to the shop owner only if the minimal severity level has been reached.
      *
-     * @param Logger
      * @param PrestaShopLogger $log
      */
     public static function sendByMail($log)
@@ -141,10 +128,15 @@ class PrestaShopLoggerCore extends ObjectModel
      */
     public static function addLog($message, $severity = 1, $errorCode = null, $objectType = null, $objectId = null, $allowDuplicate = false, $idEmployee = null)
     {
+        // Not all logs are relevant in DB so we filter them based on the configuration PS_MIN_LOGGER_LEVEL_IN_DB
+        if ($severity < self::getMinimumLevelInDB()) {
+            return false;
+        }
+
         $log = new PrestaShopLogger();
         $log->severity = (int) $severity;
         $log->error_code = (int) $errorCode;
-        $log->message = pSQL($message);
+        $log->message = $message;
         $log->date_add = date('Y-m-d H:i:s');
         $log->date_upd = date('Y-m-d H:i:s');
 
@@ -158,24 +150,28 @@ class PrestaShopLoggerCore extends ObjectModel
             $log->id_employee = (int) $idEmployee;
         }
 
-        if (!empty($objectType) && !empty($objectId)) {
-            $log->object_type = pSQL($objectType);
-            $log->object_id = (int) $objectId;
+        if (!empty($objectType)) {
+            $log->object_type = $objectType;
+            if (!empty($objectId)) {
+                $log->object_id = (int) $objectId;
+            }
         }
 
-        $log->id_lang = (int) $context->language->id ?? null;
+        $log->id_lang = $context->language ? (int) $context->language->id : null;
         $log->in_all_shops = Shop::getContext() == Shop::CONTEXT_ALL;
-        $log->id_shop = (Shop::getContext() == Shop::CONTEXT_SHOP) ? (int) $context->shop->getContextualShopId() : null;
-        $log->id_shop_group = (Shop::getContext() == Shop::CONTEXT_GROUP) ? (int) $context->shop->getContextShopGroupID() : null;
+        $log->id_shop = Shop::getContext() == Shop::CONTEXT_SHOP ? (int) $context->shop->getContextualShopId() : null;
+        $log->id_shop_group = Shop::getContext() == Shop::CONTEXT_GROUP ? (int) $context->shop->getContextShopGroupID() : null;
 
-        if ($objectType != 'Swift_Message') {
-            PrestaShopLogger::sendByMail($log);
-        }
-
-        if ($allowDuplicate || !$log->_isPresent()) {
+        if ($allowDuplicate || !$log->isPresent()) {
             $res = $log->add();
             if ($res) {
-                self::$is_present[$log->getHash()] = isset(self::$is_present[$log->getHash()]) ? self::$is_present[$log->getHash()] + 1 : 1;
+                $presenceKey = $log->getPresenceKey();
+                self::$is_present[$presenceKey] = isset(self::$is_present[$presenceKey]) ? self::$is_present[$presenceKey] + 1 : 1;
+
+                // Only for a log actually written: a skipped duplicate must not send one alert per occurrence
+                if ($objectType != 'MailerMessage') {
+                    PrestaShopLogger::sendByMail($log);
+                }
 
                 return true;
             }
@@ -190,17 +186,18 @@ class PrestaShopLoggerCore extends ObjectModel
     public function getHash()
     {
         if (empty($this->hash)) {
-            $this->hash = md5(
-                $this->message .
-                $this->severity .
-                $this->error_code .
-                $this->object_type .
-                $this->object_id .
-                $this->id_shop .
-                $this->id_shop_group .
-                $this->id_lang .
-                $this->in_all_shops
-            );
+            // Separated fields: "Foo1" + 2 and "Foo" + 12 must not give the same hash
+            $this->hash = md5(serialize([
+                $this->message,
+                $this->severity,
+                $this->error_code,
+                $this->object_type,
+                $this->object_id,
+                $this->id_shop,
+                $this->id_shop_group,
+                $this->id_lang,
+                $this->in_all_shops,
+            ]));
         }
 
         return $this->hash;
@@ -208,43 +205,59 @@ class PrestaShopLoggerCore extends ObjectModel
 
     public static function eraseAllLogs()
     {
+        self::$is_present = [];
+
         return Db::getInstance()->execute('TRUNCATE TABLE ' . _DB_PREFIX_ . 'log');
     }
 
     /**
-     * @deprecated 1.7.0
-     */
-    protected function _isPresent()
-    {
-        return $this->isPresent();
-    }
-
-    /**
-     * check if this log message already exists in database.
+     * check if this log message already exists in database today.
      *
-     * @return true if exists
-     *
-     * @since 1.7.0
+     * @return bool true if exists
      */
     protected function isPresent()
     {
-        if (!isset(self::$is_present[md5($this->message)])) {
-            self::$is_present[$this->getHash()] = Db::getInstance()->getValue(
+        $presenceKey = $this->getPresenceKey();
+        if (!isset(self::$is_present[$presenceKey])) {
+            self::$is_present[$presenceKey] = Db::getInstance()->getValue(
                 (new DbQuery())
                     ->select('COUNT(*)')
                     ->from('log', 'l')
                     ->where('message = "' . pSQL($this->message) . '"')
                     ->where('severity = ' . (int) $this->severity)
-                    ->where('error_code = ' . (int) $this->error_code)
-                    ->where('object_type = "' . pSQL($this->object_type) . '"')
-                    ->where('object_id = ' . (int) $this->object_id)
-                    ->where('id_shop = ' . (int) $this->id_shop)
-                    ->where('id_shop_group = ' . (int) $this->id_shop_group)
-                    ->where('id_lang = ' . (int) $this->id_lang)
+                    ->where('IFNULL(error_code, 0) = ' . (int) $this->error_code)
+                    ->where('IFNULL(object_type, "") = "' . pSQL($this->object_type) . '"')
+                    ->where('IFNULL(object_id, 0) = ' . (int) $this->object_id)
+                    ->where('IFNULL(id_shop, 0) = ' . (int) $this->id_shop)
+                    ->where('IFNULL(id_shop_group, 0) = ' . (int) $this->id_shop_group)
+                    ->where('IFNULL(id_lang, 0) = ' . (int) $this->id_lang)
                     ->where('in_all_shops = ' . (int) $this->in_all_shops)
+                    // Only today's logs: a problem that lasts must show up again each day
+                    ->where('date_add >= "' . date('Y-m-d') . ' 00:00:00"')
             );
         }
 
-        return self::$is_present[$this->getHash()];
+        return self::$is_present[$presenceKey];
+    }
+
+    /**
+     * Dated: a process running past midnight must log again the next day.
+     */
+    protected function getPresenceKey(): string
+    {
+        return date('Y-m-d') . '_' . $this->getHash();
+    }
+
+    protected static function getMinimumLevelInDB(): int
+    {
+        if (!isset(self::$minLevelInDb)) {
+            try {
+                self::$minLevelInDb = (int) Configuration::get('PS_MIN_LOGGER_LEVEL_IN_DB', null, null, null, self::LOG_SEVERITY_LEVEL_INFORMATIVE);
+            } catch (Throwable) {
+                self::$minLevelInDb = self::LOG_SEVERITY_LEVEL_INFORMATIVE;
+            }
+        }
+
+        return self::$minLevelInDb;
     }
 }

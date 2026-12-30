@@ -1,42 +1,25 @@
 <?php
-
 /**
- * 2007-2016 PrestaShop.
+ * This file is authored by PrestaShop SA and Contributors <contact@prestashop.com>
  *
- * NOTICE OF LICENSE
+ * It is distributed under MIT license.
  *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.txt.
- * It is also available through the world-wide-web at this URL:
- * http://opensource.org/licenses/osl-3.0.php
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to http://www.prestashop.com for more information.
- *
- * @author    PrestaShop SA <contact@prestashop.com>
- * @copyright 2007-2015 PrestaShop SA
- * @license   http://opensource.org/licenses/osl-3.0.php Open Software License (OSL 3.0)
- * International Registered Trademark & Property of PrestaShop SA
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 namespace PrestaShop\TranslationToolsBundle\Translation\Extractor;
 
+use PrestaShop\TranslationToolsBundle\Twig\Extension\TranslationExtension;
 use PrestaShop\TranslationToolsBundle\Twig\Lexer;
-use Symfony\Bridge\Twig\Extension\TranslationExtension;
 use Symfony\Bridge\Twig\Translation\TwigExtractor as BaseTwigExtractor;
 use Symfony\Component\Finder\Finder;
 use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Translation\Extractor\ExtractorInterface;
 use Symfony\Component\Translation\MessageCatalogue;
-use Twig_Environment;
-use Twig_Error;
-use Twig_Source;
+use Twig\Environment;
+use Twig\Error\Error;
+use Twig\Source;
 
 class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
 {
@@ -52,7 +35,7 @@ class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
     /**
      * The twig environment.
      *
-     * @var Twig_Environment
+     * @var Environment
      */
     private $twig;
 
@@ -64,17 +47,18 @@ class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
     /**
      * The twig environment.
      *
-     * @var Twig_Environment
+     * @var Environment
      */
-    public function __construct(Twig_Environment $twig)
+    public function __construct(Environment $twig)
     {
         $this->twig = $twig;
         $this->twigLexer = new Lexer($this->twig);
+
+        $this->twig->registerUndefinedFunctionCallback(function () {});
+
+        $this->twig->registerUndefinedFilterCallback(function () {});
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function extract($resource, MessageCatalogue $catalogue)
     {
         $files = $this->extractFiles($resource);
@@ -85,15 +69,15 @@ class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
 
             try {
                 $this->extractTemplateFile($file, $catalogue);
-            } catch (Twig_Error $e) {
+            } catch (Error $e) {
                 if ($file instanceof SplFileInfo) {
-                    $e->setSourceContext(new Twig_Source(
+                    $e->setSourceContext(new Source(
                         $e->getSourceContext()->getCode(),
                         $e->getSourceContext()->getName(),
                         $file->getRelativePathname()
                     ));
                 } elseif ($file instanceof \SplFileInfo) {
-                    $e->setSourceContext(new Twig_Source(
+                    $e->setSourceContext(new Source(
                         $e->getSourceContext()->getCode(),
                         $e->getSourceContext()->getName(),
                         $file->getRealPath()
@@ -105,9 +89,6 @@ class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
         }
     }
 
-    /**
-     * {@inheritdoc}
-     */
     protected function extractTemplateFile($file, MessageCatalogue $catalogue)
     {
         if (!$file instanceof \SplFileInfo) {
@@ -117,9 +98,9 @@ class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
         $visitor = $this->twig->getExtension(TranslationExtension::class)->getTranslationNodeVisitor();
         $visitor->enable();
 
-        $this->twig->setLexer(new Lexer($this->twig));
+        $this->twig->setLexer($this->twigLexer);
 
-        $tokens = $this->twig->tokenize(new Twig_Source(file_get_contents($file->getPathname()), $file->getFilename()));
+        $tokens = $this->twig->tokenize(new Source(file_get_contents($file->getPathname()), $file->getFilename()));
         $this->twig->parse($tokens);
 
         $comments = $this->twigLexer->getComments();
@@ -138,14 +119,14 @@ class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
                 'line' => $message['line'],
             ];
 
-            $comment = $this->getEntryComment($comments, $file->getFilename(), ($message['line'] - 1));
+            $comment = $this->getEntryComment($comments, $file->getFilename(), $message['line'] - 1);
 
             if (null != $comment) {
                 $metadata['comment'] = $comment;
             }
 
             if (isset($message['line'])) {
-                $metadata['comment'] = $this->getEntryComment($comments, $file->getFilename(), ($message['line'] - 1));
+                $metadata['comment'] = $this->getEntryComment($comments, $file->getFilename(), $message['line'] - 1);
             }
 
             $catalogue->setMetadata($message[0], $metadata, $domain);
@@ -156,13 +137,12 @@ class TwigExtractor extends BaseTwigExtractor implements ExtractorInterface
 
     /**
      * @param string $directory
-     *
-     * @return Finder
      */
-    protected function extractFromDirectory($directory)
+    protected function extractFromDirectory($directory): Finder
     {
         return $this->getFinder()->files()
             ->name('*.twig')
+            ->sortByName(useNaturalSort: true)
             ->in($directory)
             ->exclude($this->getExcludedDirectories());
     }

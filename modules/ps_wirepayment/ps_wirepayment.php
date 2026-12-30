@@ -48,8 +48,8 @@ class Ps_Wirepayment extends PaymentModule
     {
         $this->name = 'ps_wirepayment';
         $this->tab = 'payments_gateways';
-        $this->version = '2.1.1';
-        $this->ps_versions_compliancy = ['min' => '1.7.6.0', 'max' => _PS_VERSION_];
+        $this->version = '3.0.0';
+        $this->ps_versions_compliancy = ['min' => '8.2.0', 'max' => _PS_VERSION_];
         $this->author = 'PrestaShop';
         $this->controllers = ['payment', 'validation'];
         $this->is_eu_compatible = 1;
@@ -86,8 +86,8 @@ class Ps_Wirepayment extends PaymentModule
 
         $this->extra_mail_vars = [
             '{bankwire_owner}' => $this->owner,
-            '{bankwire_details}' => nl2br($this->details),
-            '{bankwire_address}' => nl2br($this->address),
+            '{bankwire_details}' => nl2br($this->details ?: ''),
+            '{bankwire_address}' => nl2br($this->address ?: ''),
         ];
     }
 
@@ -101,7 +101,26 @@ class Ps_Wirepayment extends PaymentModule
             return false;
         }
 
+        $this->migrateLegacyOrderStateModuleName();
+
         return true;
+    }
+
+    /**
+     * Shops coming from PrestaShop 1.6 still name this module "bankwire" in the order state row of
+     * "Awaiting bank wire payment". OrderHistory resolves the module from that column to collect
+     * extra_mail_vars, and a name that no longer exists resolves to nothing, so the email goes out
+     * with {bankwire_owner}, {bankwire_details} and {bankwire_address} left as written.
+     *
+     * @return bool
+     */
+    public function migrateLegacyOrderStateModuleName()
+    {
+        return (bool) Db::getInstance()->update(
+            'order_state',
+            ['module_name' => pSQL($this->name)],
+            'module_name = \'bankwire\''
+        );
     }
 
     public function uninstall()
@@ -122,13 +141,42 @@ class Ps_Wirepayment extends PaymentModule
     protected function _postValidation()
     {
         if (Tools::isSubmit('btnSubmit')) {
-            Configuration::updateValue(self::FLAG_DISPLAY_PAYMENT_INVITE,
-                Tools::getValue(self::FLAG_DISPLAY_PAYMENT_INVITE));
+            Configuration::updateValue(
+                self::FLAG_DISPLAY_PAYMENT_INVITE,
+                Tools::getValue(self::FLAG_DISPLAY_PAYMENT_INVITE)
+            );
 
             if (!Tools::getValue('BANK_WIRE_DETAILS')) {
-                $this->_postErrors[] = $this->trans('Account details are required.', [], 'Modules.Wirepayment.Admin');
-            } elseif (!Tools::getValue('BANK_WIRE_OWNER')) {
-                $this->_postErrors[] = $this->trans('Account owner is required.', [], 'Modules.Wirepayment.Admin');
+                $this->_postErrors[] = $this->trans(
+                    'Account details are required.',
+                    [],
+                    'Modules.Wirepayment.Admin'
+                );
+            }
+            if (!Tools::getValue('BANK_WIRE_OWNER')) {
+                $this->_postErrors[] = $this->trans(
+                    'Account owner is required.',
+                    [],
+                    'Modules.Wirepayment.Admin'
+                );
+            }
+            if (!Tools::getValue('BANK_WIRE_ADDRESS')) {
+                $this->_postErrors[] = $this->trans(
+                    'Bank address is required.',
+                    [],
+                    'Modules.Wirepayment.Admin'
+                );
+            }
+
+            $fieldReservationDays = Tools::getValue('BANK_WIRE_RESERVATION_DAYS');
+            if ($fieldReservationDays && !Validate::isUnsignedInt($fieldReservationDays)) {
+                $this->_postErrors[] = $this->trans(
+                    'The %field% is invalid. Please enter a positive integer.',
+                    [
+                        '%field%' => $this->trans('Reservation period', [], 'Modules.Wirepayment.Admin'),
+                    ],
+                    'Modules.Wirepayment.Admin'
+                );
             }
         }
     }
@@ -147,7 +195,7 @@ class Ps_Wirepayment extends PaymentModule
                     $custom_text[$lang['id_lang']] = Tools::getValue('BANK_WIRE_CUSTOM_TEXT_' . $lang['id_lang']);
                 }
             }
-            Configuration::updateValue('BANK_WIRE_RESERVATION_DAYS', Tools::getValue('BANK_WIRE_RESERVATION_DAYS'));
+            Configuration::updateValue('BANK_WIRE_RESERVATION_DAYS', (int) Tools::getValue('BANK_WIRE_RESERVATION_DAYS'));
             Configuration::updateValue('BANK_WIRE_CUSTOM_TEXT', $custom_text);
         }
         $this->_html .= $this->displayConfirmation($this->trans('Settings updated', [], 'Admin.Global'));
@@ -198,66 +246,47 @@ class Ps_Wirepayment extends PaymentModule
                 ->setCallToActionText($this->trans('Pay by bank wire', [], 'Modules.Wirepayment.Shop'))
                 ->setAction($this->context->link->getModuleLink($this->name, 'validation', [], true))
                 ->setAdditionalInformation($this->fetch('module:ps_wirepayment/views/templates/hook/ps_wirepayment_intro.tpl'));
-        $payment_options = [
+
+        return [
             $newOption,
         ];
-
-        return $payment_options;
     }
 
-    public function hookPaymentReturn($params)
+    public function hookDisplayPaymentReturn($params)
     {
         if (!$this->active || !Configuration::get(self::FLAG_DISPLAY_PAYMENT_INVITE)) {
             return;
         }
 
-        $state = $params['order']->getCurrentState();
-        if (
-            in_array(
-                $state,
-                [
-                    Configuration::get('PS_OS_BANKWIRE'),
-                    Configuration::get('PS_OS_OUTOFSTOCK'),
-                    Configuration::get('PS_OS_OUTOFSTOCK_UNPAID'),
-                ]
-        )) {
-            $bankwireOwner = $this->owner;
-            if (!$bankwireOwner) {
-                $bankwireOwner = '___________';
-            }
-
-            $bankwireDetails = Tools::nl2br($this->details);
-            if (!$bankwireDetails) {
-                $bankwireDetails = '___________';
-            }
-
-            $bankwireAddress = Tools::nl2br($this->address);
-            if (!$bankwireAddress) {
-                $bankwireAddress = '___________';
-            }
-
-            $totalToPaid = $params['order']->getOrdersTotalPaid() - $params['order']->getTotalPaid();
-            $this->smarty->assign([
-                'shop_name' => $this->context->shop->name,
-                'total' => $this->context->getCurrentLocale()->formatPrice(
-                    $totalToPaid,
-                    (new Currency($params['order']->id_currency))->iso_code
-                ),
-                'bankwireDetails' => $bankwireDetails,
-                'bankwireAddress' => $bankwireAddress,
-                'bankwireOwner' => $bankwireOwner,
-                'status' => 'ok',
-                'reference' => $params['order']->reference,
-                'contact_url' => $this->context->link->getPageLink('contact', true),
-            ]);
-        } else {
-            $this->smarty->assign(
-                [
-                    'status' => 'failed',
-                    'contact_url' => $this->context->link->getPageLink('contact', true),
-                ]
-            );
+        $bankwireOwner = $this->owner;
+        if (!$bankwireOwner) {
+            $bankwireOwner = '___________';
         }
+
+        $bankwireDetails = Tools::nl2br($this->details);
+        if (!$bankwireDetails) {
+            $bankwireDetails = '___________';
+        }
+
+        $bankwireAddress = Tools::nl2br($this->address);
+        if (!$bankwireAddress) {
+            $bankwireAddress = '___________';
+        }
+
+        $totalToPaid = $params['order']->getOrdersTotalPaid() - $params['order']->getTotalPaid();
+        $this->smarty->assign([
+            'shop_name' => $this->context->shop->name,
+            'total' => $this->context->getCurrentLocale()->formatPrice(
+                $totalToPaid,
+                (new Currency($params['order']->id_currency))->iso_code
+            ),
+            'bankwireDetails' => $bankwireDetails,
+            'bankwireAddress' => $bankwireAddress,
+            'bankwireOwner' => $bankwireOwner,
+            'status' => 'ok',
+            'reference' => $params['order']->reference,
+            'contact_url' => $this->context->link->getPageLink('contact', true),
+        ]);
 
         return $this->fetch('module:ps_wirepayment/views/templates/hook/payment_return.tpl');
     }

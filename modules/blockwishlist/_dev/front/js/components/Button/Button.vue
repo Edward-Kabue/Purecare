@@ -1,20 +1,20 @@
 <!--**
- * 2007-2020 PrestaShop and Contributors
+ * Copyright since 2007 PrestaShop SA and Contributors
+ * PrestaShop is an International Registered Trademark & Property of PrestaShop SA
  *
  * NOTICE OF LICENSE
  *
- * This source file is subject to the Academic Free License 3.0 (AFL-3.0)
- * that is bundled with this package in the file LICENSE.txt.
+ * This source file is subject to the Academic Free License version 3.0
+ * that is bundled with this package in the file LICENSE.md.
  * It is also available through the world-wide-web at this URL:
  * https://opensource.org/licenses/AFL-3.0
  * If you did not receive a copy of the license and are unable to
  * obtain it through the world-wide-web, please send an email
  * to license@prestashop.com so we can send you a copy immediately.
  *
- * @author    PrestaShop SA <contact@prestashop.com>
- * @copyright 2007-2020 PrestaShop SA and Contributors
- * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License 3.0 (AFL-3.0)
- * International Registered Trademark & Property of PrestaShop SA
+ * @author    PrestaShop SA and Contributors <contact@prestashop.com>
+ * @copyright Since 2007 PrestaShop SA and Contributors
+ * @license   https://opensource.org/licenses/AFL-3.0 Academic Free License version 3.0
  *-->
 <template>
   <button
@@ -71,6 +71,7 @@
       return {
         isChecked: this.checked === 'true',
         idList: this.listId,
+        idProductAttribute: this.productAttributeId,
       };
     },
     methods: {
@@ -101,7 +102,7 @@
           EventBus.$emit('showAddToWishList', {
             detail: {
               productId: this.productId,
-              productAttributeId: parseInt(this.productAttributeId, 10),
+              productAttributeId: parseInt(this.idProductAttribute, 10),
               forceOpen: true,
               quantity: quantity ? parseInt(quantity.value, 10) : 0,
             },
@@ -112,7 +113,7 @@
             variables: {
               productId: this.productId,
               url: this.url,
-              productAttributeId: this.productAttributeId,
+              productAttributeId: this.idProductAttribute,
               listId: this.idList ? this.idList : this.listId,
             },
           });
@@ -137,7 +138,10 @@
        * Register to event addedToWishlist to toggle the heart if the product has been added correctly
        */
       EventBus.$on('addedToWishlist', (event) => {
-        if (event.detail.productId === this.productId) {
+        if (
+          event.detail.productId === this.productId
+          && parseInt(event.detail.productAttributeId, 10) === this.idProductAttribute
+        ) {
           this.isChecked = true;
           this.idList = event.detail.listId;
         }
@@ -145,8 +149,8 @@
 
       // eslint-disable-next-line
       const items = productsAlreadyTagged.filter(
-        (e) => e.id_product === this.productId.toString()
-          && e.id_product_attribute === this.productAttributeId.toString(),
+        (e) => parseInt(e.id_product, 10) === this.productId
+          && parseInt(e.id_product_attribute, 10) === this.idProductAttribute,
       );
 
       if (items.length > 0) {
@@ -166,18 +170,18 @@
             '.product-quantity input#quantity_wanted',
           );
 
-          this.productAttributeId = args.id_product_attribute;
+          this.idProductAttribute = parseInt(args.id_product_attribute, 10);
 
           // eslint-disable-next-line
           const itemsFiltered = productsAlreadyTagged.filter(
-            (e) => e.id_product === this.productId.toString()
-              && e.quantity === quantity.value
-              && e.id_product_attribute === this.productAttributeId.toString(),
+            (e) => parseInt(e.id_product, 10) === this.productId
+              && e.quantity.toString() === quantity.value
+              && parseInt(e.id_product_attribute, 10) === this.idProductAttribute,
           );
 
           if (itemsFiltered.length > 0) {
             this.isChecked = true;
-            this.idList = parseInt(items[0].id_wishlist, 10);
+            this.idList = parseInt(itemsFiltered[0].id_wishlist, 10);
           } else {
             this.isChecked = false;
           }
@@ -191,19 +195,19 @@
   .wishlist {
     &-button {
       &-product {
-        margin-left: 20px;
+        margin-left: 1.25rem;
       }
 
       &-add {
         display: flex;
         align-items: center;
         justify-content: center;
-        height: 40px;
-        width: 40px;
-        min-width: 40px;
-        padding-top: 3px;
+        height: 2.5rem;
+        width: 2.5rem;
+        min-width: 2.5rem;
+        padding-top: 0.1875rem;
         background-color: #ffffff;
-        box-shadow: 2px 2px 4px 0 rgba(0, 0, 0, 0.2);
+        box-shadow: 0.125rem -0.125rem 0.25rem 0 rgba(0, 0, 0, 0.2);
         border-radius: 50%;
         cursor: pointer;
         transition: 0.2s ease-out;

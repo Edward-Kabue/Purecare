@@ -1,28 +1,11 @@
 <?php
-
 /**
- * 2007-2016 PrestaShop.
+ * This file is authored by PrestaShop SA and Contributors <contact@prestashop.com>
  *
- * NOTICE OF LICENSE
+ * It is distributed under MIT license.
  *
- * This source file is subject to the Open Software License (OSL 3.0)
- * that is bundled with this package in the file LICENSE.txt.
- * It is also available through the world-wide-web at this URL:
- * http://opensource.org/licenses/osl-3.0.php
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to http://www.prestashop.com for more information.
- *
- * @author    PrestaShop SA <contact@prestashop.com>
- * @copyright 2007-2015 PrestaShop SA
- * @license   http://opensource.org/licenses/osl-3.0.php Open Software License (OSL 3.0)
- * International Registered Trademark & Property of PrestaShop SA
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 namespace PrestaShop\TranslationToolsBundle\Translation\Extractor;
@@ -77,9 +60,6 @@ class PhpExtractor extends AbstractFileExtractor implements ExtractorInterface
         $this->parser = (new ParserFactory())->create(ParserFactory::PREFER_PHP7, $lexer);
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function extract($resource, MessageCatalogue $catalogue)
     {
         $files = $this->extractFiles($resource);
@@ -89,17 +69,12 @@ class PhpExtractor extends AbstractFileExtractor implements ExtractorInterface
         }
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function setPrefix($prefix)
     {
         $this->prefix = $prefix;
     }
 
     /**
-     * @param $file
-     *
      * @throws \Exception
      */
     protected function parseFileTokens($file, MessageCatalogue $catalog)
@@ -135,7 +110,7 @@ class PhpExtractor extends AbstractFileExtractor implements ExtractorInterface
                 $comment = $metadata['comment'] = $this->getEntryComment(
                     $comments,
                     $file->getFilename(),
-                    ($translation['line'] - 1)
+                    $translation['line'] - 1
                 );
 
                 $catalog->set(
@@ -162,9 +137,9 @@ class PhpExtractor extends AbstractFileExtractor implements ExtractorInterface
     /**
      * @param string $file
      *
-     * @throws \InvalidArgumentException
-     *
      * @return bool
+     *
+     * @throws \InvalidArgumentException
      */
     protected function canBeExtracted($file)
     {
@@ -181,6 +156,7 @@ class PhpExtractor extends AbstractFileExtractor implements ExtractorInterface
         return $this->getFinder()
             ->files()
             ->name('*.php')
+            ->sortByName(useNaturalSort: true)
             ->exclude($this->getExcludedDirectories())
             ->in($directory);
     }

@@ -1,1 +1,1 @@
-(()=>{"use strict";(0,window.$)((function(){window.prestashop.component.initComponents(["MultistoreConfigField","TinyMCEEditor"])})),window.maintenance={}})();
+(()=>{"use strict";var o={428(o){o.exports=window.jQuery}};const t={};var n=function n(e){const r=t[e];if(void 0!==r)return r.exports;const i=t[e]={exports:{}};return o[e](i,i.exports,n),i.exports}(428);n(()=>{window.prestashop.component.initComponents(["MultistoreConfigField","TinyMCEEditor"])}),window.maintenance={}})();

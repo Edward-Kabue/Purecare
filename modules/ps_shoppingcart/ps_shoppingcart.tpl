@@ -30,18 +30,20 @@
           <li>{include 'module:ps_shoppingcart/ps_shoppingcart-product-line.tpl' product=$product}</li>
         {/foreach}
       </ul>
-      {* <div class="cart-subtotals">
+      <div class="cart-subtotals">
         {foreach from=$cart.subtotals item="subtotal"}
-          <div class="{$subtotal.type}">
-            <span class="label">{$subtotal.label}</span>
-            <span class="value">{$subtotal.amount}</span>
-          </div>
+          {if isset($subtotal.type, $subtotal.label, $subtotal.amount)}
+            <div class="{$subtotal.type}">
+              <span class="label">{$subtotal.label}</span>
+              <span class="value">{$subtotal.amount}</span>
+            </div>
+          {/if}
         {/foreach}
-      </div> *}
-      {* <div class="cart-total">
+      </div>
+      <div class="cart-total">
         <span class="label">{$cart.totals.total.label}</span>
         <span class="value">{$cart.totals.total.amount}</span>
-      </div> *}
+      </div>
     </div>
   </div>
 </div>
